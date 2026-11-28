@@ -48,6 +48,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
     r2Client: R2Client = mockk(relaxed = true),
     configureRegistry: ConnectedServersRegistry.() -> Unit = {},
     broadcastService: BroadcastService? = null,
+    publicClock: kotlin.time.TimeSource = kotlin.time.TimeSource.Monotonic,
 ) {
     val r2Binding = r2Client
     val broadcastBinding = broadcastService
@@ -99,6 +100,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
         }
 
         routing {
+            publicRoutes(clock = publicClock)
             serversRoute()
             pluginVersionsRoute()
             recordsRoute()

@@ -353,6 +353,8 @@ Additional tunables (`security.maxReplayBytes`, rate limits, etc.) have defaults
 
 ## Deployment
 
+Anonymous HTTP reads are described in the [public REST contract](public-api.md). Ktor serves bounded cursor pages from the world-record and personal-best tables. Four concurrent public reads share the default ten-connection pool. Each query has a two-second statement timeout. Each process caches up to 256 successful pages for 15 seconds. Replay requests recheck eligibility before signing an R2 GET. Replay bytes travel directly from storage to the caller.
+
 The application is packaged as a fat JAR (`./gradlew buildFatJar`) and shipped in a Docker image; the base image tag is defined in the repository `Dockerfile`.
 
 `docker-compose.yml` runs the API alongside PostgreSQL for local development; database image and tags are pinned there, not duplicated here.

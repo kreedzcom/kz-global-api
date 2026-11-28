@@ -30,7 +30,7 @@ fun appModule(config: AppConfig, prometheusRegistry: PrometheusMeterRegistry) = 
     single { config.security }
     single { prometheusRegistry }
     single<MeterRegistry> { get<PrometheusMeterRegistry>() }
-    single { DatabaseFactory(config.database) }
+    single { DatabaseFactory(config.database, get()) }
     single { R2Client(config.r2) }
     single { KzEventBus() }
     single { AuditLogger() }

@@ -11,6 +11,7 @@ import aws.smithy.kotlin.runtime.net.url.Url
 import kz.global.api.config.R2Config
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration
 
 open class R2Client(
     private val config: R2Config,
@@ -49,12 +50,14 @@ open class R2Client(
         return response
     }
 
-    open suspend fun presignedGetUrl(key: String): String {
+    open suspend fun presignedGetUrl(key: String): String = presignedGetUrl(key, 1.hours)
+
+    open suspend fun presignedGetUrl(key: String, lifetime: Duration): String {
         val request = GetObjectRequest {
             bucket = config.bucket
             this.key = key
         }
-        return client.presignGetObject(request, 1.hours).url.toString()
+        return client.presignGetObject(request, lifetime).url.toString()
     }
 
     open suspend fun delete(key: String) {

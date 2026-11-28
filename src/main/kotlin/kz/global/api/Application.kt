@@ -128,6 +128,7 @@ fun Application.module() {
             call.respond(prometheusRegistry.scrape())
         }
         gameServerWsRoute(config.security.trustedGameServerProxies)
+        publicRoutes(maxConcurrent = minOf(4, (config.database.maximumPoolSize - 1).coerceAtLeast(1)))
         serversRoute()
         pluginVersionsRoute()
         recordsRoute()

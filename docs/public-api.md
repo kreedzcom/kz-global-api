@@ -1,0 +1,29 @@
+# Public REST API
+
+Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. Each public map has an eligible global world record.
+
+- `GET /v1/maps` lists ranked maps by name.
+- `GET /v1/world-records` lists current records by map name and category. Filter with `?category=pro` or `?category=nub`.
+- `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.
+- `GET /v1/maps/{map}/replay` redirects to the current WR's compressed KRP file using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
+
+Map-specific resources default to `pro`. Map names are case-sensitive. A missing ranked map or replay returns 404. Flagged records and runs pending verification are excluded. SteamIDs and nicknames are public. Replay files also contain the runner's SteamID.
+
+## Reading collections
+
+Each page contains `items` and `next_cursor`. Follow the relative URL in the HTTP `Link` header with `rel="next"`, or submit `next_cursor` as `cursor` using the same resource and category. The last page has a null cursor. The default page size is 25 and the maximum is 100. Rankings can change between pages.
+
+Successful pages have an ETag and permit up to 15 seconds of caching. Send `If-None-Match` on a later GET to receive 304 when the representation matches. HEAD returns collection metadata. OPTIONS lists the supported methods. Signed redirects and application errors use `Cache-Control: no-store`.
+
+```sh
+curl -i "https://${API_DOMAIN}/v1/maps?limit=5"
+curl "https://${API_DOMAIN}/v1/world-records?category=nub"
+curl "https://${API_DOMAIN}/v1/maps/${MAP}/leaderboard?category=pro"
+curl --fail --location "https://${API_DOMAIN}/v1/maps/${MAP}/replay?category=pro" -o wr.krpz
+```
+
+Invalid parameters return 400. Unsupported methods return 405 with an Allow header. The default edge quota is 20 requests per second per source IP with a burst of 40. A rate-limited client receives 429. A saturated public reader returns 503 with `Retry-After`. Honor that header when present and back off on repeated throttling. Application errors use `application/problem+json`. Edge-generated responses can have a different content type.
+
+The [OpenAPI contract](../src/main/resources/openapi.json) is available from the API at `/v1/openapi.json`.
+
+The method, status, and cache-validator behavior follows [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110). The public error format follows [Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457).
