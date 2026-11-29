@@ -4,7 +4,7 @@
 
 1. Fork the repo and clone it locally
 2. Copy `.env.example` to `.env` and fill in values (a local Postgres instance or Docker works)
-3. Run `./gradlew build` to run the normal tests. The `postgresTest` task checks migrations and concurrent leaderboard writes against a fresh, disposable PostgreSQL database configured with `KZ_TEST_POSTGRES_URL`, `KZ_TEST_POSTGRES_USER`, and `KZ_TEST_POSTGRES_PASSWORD`.
+3. Run `./gradlew build` to run the normal tests. The `postgresTest` task checks fresh installs, upgrades, and concurrent leaderboard writes against a disposable PostgreSQL database configured with `KZ_TEST_POSTGRES_URL`, `KZ_TEST_POSTGRES_USER`, and `KZ_TEST_POSTGRES_PASSWORD`.
 
 ## Making changes
 
@@ -16,7 +16,7 @@
 
 ## Database changes
 
-All schema changes go through Flyway. Add a new migration file under `src/main/resources/db/migration/V{n}__{description}.sql`. Never modify an existing migration that has already been applied.
+All schema changes go through Flyway. Add a new migration file under `src/main/resources/db/migration/V{n}__{description}.sql`. Treat versioned migrations on `main` as immutable. For schema changes, verify a fresh install and an upgrade from the last deployed schema with representative data.
 
 ## Opening a PR
 

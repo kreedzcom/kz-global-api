@@ -5,9 +5,13 @@ Public pages use the world record primary key for map/category order. Migration 
 PostgreSQL in production. Flyway manages all migrations from `src/main/resources/db/migration/`.  
 H2 (PostgreSQL compatibility mode) is used in tests — see `TestDatabase` in `src/test`.
 
-### Pre-launch rollout
+### Upgrading from the original V2 schema
 
-The server-scoped replay identity change revises migration V2. Use a fresh PostgreSQL schema for this pre-launch rollout. A database with the previous V2 applied will fail Flyway checksum validation. Preserve any data you need before resetting a pre-launch database. An environment that must retain its existing data needs a forward migration before adopting this change.
+V2 retains the original `UNIQUE (local_uid)` constraint. V9 upgrades it to `UNIQUE (server_id, local_uid)` while preserving existing records, replay keys, and leaderboard references. Flyway validates the original V2 and then applies the pending migrations.
+
+Take a database backup before upgrading from a release older than V6. Use a maintenance window and stop the older API instances before starting the new build because V6 drops `player.ip_address`, which those instances still access.
+
+If a database was initialized using the short-lived rewritten V2 (checksum `1313766465`), review its Flyway history and actual schema separately before deploying this release. The original V2 checksum is `1123810387`.
 
 ---
 

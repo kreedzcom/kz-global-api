@@ -1,6 +1,7 @@
 package kz.global.api.support
 
 import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.MigrationVersion
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
@@ -15,13 +16,35 @@ const val TEST_JDBC_URL =
 object TestDatabase {
 
     val database: Database by lazy {
-        Flyway.configure()
+        val migrations = Flyway.configure()
             .dataSource(TEST_JDBC_URL, "sa", "")
             .locations("classpath:db/migration")
-            .load()
-            .migrate()
+        migrations.target("8").load().migrate()
+        val database = Database.connect(url = TEST_JDBC_URL, driver = "org.h2.Driver", user = "sa", password = "")
 
-        Database.connect(url = TEST_JDBC_URL, driver = "org.h2.Driver", user = "sa", password = "")
+        // H2 assigns a different name to the original unnamed UNIQUE constraint.
+        // Normalize it to PostgreSQL's name before applying V9 in the test database.
+        transaction(database) {
+            val legacyConstraint = checkNotNull(exec("""
+                SELECT constraints.constraint_name
+                FROM information_schema.table_constraints constraints
+                JOIN information_schema.key_column_usage columns
+                  USING (constraint_catalog, constraint_schema, constraint_name)
+                WHERE constraints.table_schema = CURRENT_SCHEMA
+                  AND constraints.table_name = 'map_record'
+                  AND constraints.constraint_type = 'UNIQUE'
+                  AND columns.column_name = 'local_uid'
+            """.trimIndent()) { rows ->
+                check(rows.next())
+                val name = rows.getString(1)
+                check(!rows.next())
+                name
+            })
+            check(legacyConstraint.matches(Regex("[A-Za-z0-9_]+")))
+            exec("""ALTER TABLE map_record RENAME CONSTRAINT "$legacyConstraint" TO map_record_local_uid_key""")
+        }
+        migrations.target(MigrationVersion.LATEST).load().migrate()
+        database
     }
 
     /** Force lazy initialization — call once in @BeforeAll. */

@@ -53,6 +53,14 @@ docker compose up --build
 - Do not add business logic directly in route handlers — delegate to domain services
 - Do not use `GlobalScope` — use the `Application`-scoped coroutine scope
 
+## Flyway migrations
+
+- Treat every versioned migration on `main` as immutable. Keep its filename, path, and contents intact.
+- Add schema changes in the next unused `V{n}__{description}.sql` file, even during pre-launch. Preserve existing data unless an explicitly approved migration requires removing it.
+- Test both a fresh PostgreSQL schema and an upgrade from the last deployed schema, including representative data. Run `./gradlew postgresTest`.
+- If Flyway validation fails, identify the released migration and fix the upgrade path in the repository. Never use `flyway repair`, disable validation, or reset a deployed database to get a change through.
+- If the old API cannot run against the migrated schema, document the maintenance window and backup required for deployment.
+
 ## Security and performance
 
 Every feature or change must consider both:
