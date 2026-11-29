@@ -82,6 +82,26 @@ class PublicRoutesTest {
     private suspend fun HttpResponse.json() = Json.parseToJsonElement(bodyAsText()).jsonObject
 
     @Test
+    fun `record HEAD describes the UTF-8 GET representation and has an empty body`() = testApplication {
+        setupAdminRoutes()
+        val id = seed("ranked", 1)
+        transaction { PlayersTable.update { it[lastNickname] = "Léa 雪" } }
+        val url = "/v1/records/$id"
+
+        val get = client.get(url)
+        val head = client.head(url)
+        val json = get.bodyAsText()
+
+        assertEquals(HttpStatusCode.OK, get.status)
+        assertEquals(HttpStatusCode.OK, head.status)
+        assertContains(json, "Léa 雪")
+        assertEquals(json.encodeToByteArray().size.toLong(), head.contentLength())
+        assertEquals(get.contentType(), head.contentType())
+        assertEquals("no-store", head.headers[HttpHeaders.CacheControl])
+        assertEquals("", head.bodyAsText())
+    }
+
+    @Test
     fun `public documentation serves its bundled UI and only public contract components`() = testApplication {
         setupAdminRoutes()
 

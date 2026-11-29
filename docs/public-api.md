@@ -31,6 +31,6 @@ curl --fail --location "https://${API_DOMAIN}/v1/maps/${MAP}/replay?category=pro
 
 Invalid parameters return 400. Unsupported methods return 405 with an Allow header. The default edge quota is 20 requests per second per source IP with a burst of 40. A rate-limited client receives 429. A saturated public reader returns 503 with `Retry-After`. Honor that header when present and back off on repeated throttling. Application errors use `application/problem+json`. Edge-generated responses can have a different content type.
 
-Browse Swagger UI at `/v1/docs` on the API host. It loads the [public OpenAPI contract](../src/main/resources/openapi.json) from `/v1/openapi.json` and sends anonymous requests. For replay downloads, open the request URL directly or use the curl example above to follow the redirect to storage.
+Browse Swagger UI at `/v1/docs` on the API host. It loads the [public OpenAPI contract](../src/main/resources/openapi.json) from `/v1/openapi.json`. For either replay GET, choose **Try it out**, enter the map or record ID, and choose **Open download**. The browser follows the storage redirect in a new tab.
 
 The method, status, and cache-validator behavior follows [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110). The public error format follows [Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457).

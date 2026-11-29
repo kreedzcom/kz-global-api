@@ -1,6 +1,7 @@
 package kz.global.api.api
 
 import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
 import io.ktor.server.application.*
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.request.*
@@ -31,6 +32,18 @@ private data class Problem(val title: String, val status: Int, val detail: Strin
 private suspend fun ApplicationCall.problem(code: HttpStatusCode, detail: String) {
     response.header(HttpHeaders.CacheControl, "no-store")
     respondText(Json.encodeToString(Problem(code.description, code.value, detail)), problemType, code)
+}
+
+private suspend fun ApplicationCall.respondPublicJson(json: String) {
+    if (request.httpMethod == HttpMethod.Head) {
+        respond(object : OutgoingContent.NoContent() {
+            override val status = HttpStatusCode.OK
+            override val contentType = ContentType.Application.Json
+            override val contentLength = json.toByteArray(Charsets.UTF_8).size.toLong()
+        })
+    } else {
+        respondText(json, ContentType.Application.Json)
+    }
 }
 
 private data class CachedResponse(val json: String, val next: String?, val etag: String, val created: TimeMark) {
@@ -98,14 +111,8 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
         val tags = call.request.headers.getAll(HttpHeaders.IfNoneMatch).orEmpty().flatMap { it.split(',') }
         if (tags.any { it.trim() == "*" || it.trim().removePrefix("W/") == result.etag }) {
             call.respond(HttpStatusCode.NotModified)
-        } else if (call.request.httpMethod == HttpMethod.Head) {
-            call.respond(object : io.ktor.http.content.OutgoingContent.NoContent() {
-                override val status = HttpStatusCode.OK
-                override val contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8)
-                override val contentLength = result.json.toByteArray().size.toLong()
-            })
         } else {
-            call.respondText(result.json, ContentType.Application.Json)
+            call.respondPublicJson(result.json)
         }
     }
 }
@@ -167,9 +174,7 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
                     problem(HttpStatusCode.NotFound, "Ranked record not found")
                 } else {
                     response.header(HttpHeaders.CacheControl, "no-store")
-                    val body = Json.encodeToString(run)
-                    if (request.httpMethod == HttpMethod.Head) respond(HttpStatusCode.OK)
-                    else respondText(body, ContentType.Application.Json)
+                    respondPublicJson(Json.encodeToString(run))
                 }
             }
         }
