@@ -2,6 +2,7 @@
 kotlin = "2.3.21"
 sonarqube = "7.3.0.8198"
 ktor = "3.4.3"
+swagger-ui = "5.36.0"
 exposed = "1.2.0"
 koin = "4.2.1"
 coroutines = "1.10.2"
@@ -19,6 +20,7 @@ mockk = "1.14.0"
 zstd-jni = "1.5.7-4"
 
 [libraries]
+swagger-ui = { module = "org.webjars:swagger-ui", version.ref = "swagger-ui" }
 # Ktor server
 ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
 ktor-server-netty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }

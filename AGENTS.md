@@ -13,6 +13,7 @@ Companion repo: [cs16kz](https://github.com/nquinquenel/cs16kz) — the C++ AMX 
 ## Tech stack
 
 - **Kotlin** + **Ktor** (Netty engine)
+- **Swagger UI** for the public REST contract, served from bundled WebJar assets
 - **Exposed** (typed SQL DSL, not DAO pattern)
 - **Flyway** for migrations (SQL files in `src/main/resources/db/migration/`)
 - **Koin** for DI

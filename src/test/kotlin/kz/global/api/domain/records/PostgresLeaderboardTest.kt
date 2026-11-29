@@ -7,6 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kz.global.api.db.tables.*
 import kz.global.api.domain.players.PlayerBanService
+import kz.global.api.domain.rankings.PublicRankings
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEventBus
 import kz.global.api.metrics.KzMetrics
@@ -86,5 +87,13 @@ class PostgresLeaderboardTest {
             assertEquals(slowId, BestProRecordsTable.selectAll().single()[BestProRecordsTable.recordId])
             assertEquals(slowId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
         }
+
+        val rankings = PublicRankings()
+        assertEquals(kz.global.api.domain.rankings.RankedOverview(1, 1, 1, 1), rankings.overview())
+        assertEquals(fast.steamid, rankings.players(null, 2).single().steamid)
+        assertEquals(slowId.toString(), rankings.personalBests(fast.steamid, "pro", emptyList(), 2).single().id)
+        assertEquals(slowId.toString(), rankings.worldRecords("kz_pg", "pro", emptyList(), 2).single().id)
+        assertNull(rankings.replayKey(fastId))
+        assertEquals("replays/$slowId.krpz", rankings.replayKey(slowId))
     }
 }

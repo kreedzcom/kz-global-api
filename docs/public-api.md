@@ -2,10 +2,17 @@
 
 Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. Each public map has an eligible global world record.
 
+- `GET /v1/overview` returns aggregate counts for ranked maps, ranked players, current world records, and current world records with a retained replay. The counts can be cached for up to five minutes.
 - `GET /v1/maps` lists ranked maps by name.
-- `GET /v1/world-records` lists current records by map name and category. Filter with `?category=pro` or `?category=nub`.
+- `GET /v1/world-records` lists current records by map name and category. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only world records with an associated replay.
 - `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.
 - `GET /v1/maps/{map}/replay` redirects to the current WR's compressed KRP file using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
+
+- `GET /v1/players` lists runners with an eligible personal best, ordered by SteamID.
+- `GET /v1/players/{steamid}/personal-bests` lists their bests by map, pro before nub. Accepts an optional category filter and returns an empty collection when there are no matches.
+- `GET /v1/records/{id}` returns an eligible run by its UUID. `GET /v1/records/{id}/replay` returns a fresh 307 for that run when it has retained replay bytes. A withdrawn or unavailable run returns 404.
+
+Run responses include `has_replay` for discoverability. A replay can be pruned or withdrawn after a listing is served.
 
 Map-specific resources default to `pro`. Map names are case-sensitive. A missing ranked map or replay returns 404. Flagged records and runs pending verification are excluded. SteamIDs and nicknames are public. Replay files also contain the runner's SteamID.
 
@@ -24,6 +31,6 @@ curl --fail --location "https://${API_DOMAIN}/v1/maps/${MAP}/replay?category=pro
 
 Invalid parameters return 400. Unsupported methods return 405 with an Allow header. The default edge quota is 20 requests per second per source IP with a burst of 40. A rate-limited client receives 429. A saturated public reader returns 503 with `Retry-After`. Honor that header when present and back off on repeated throttling. Application errors use `application/problem+json`. Edge-generated responses can have a different content type.
 
-The [OpenAPI contract](../src/main/resources/openapi.json) is available from the API at `/v1/openapi.json`.
+Browse Swagger UI at `/v1/docs` on the API host. It loads the [public OpenAPI contract](../src/main/resources/openapi.json) from `/v1/openapi.json`. For either replay GET, choose **Try it out**, enter the map or record ID, and choose **Open download**. The browser follows the storage redirect in a new tab.
 
 The method, status, and cache-validator behavior follows [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110). The public error format follows [Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457).

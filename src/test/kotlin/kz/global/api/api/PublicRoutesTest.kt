@@ -82,6 +82,78 @@ class PublicRoutesTest {
     private suspend fun HttpResponse.json() = Json.parseToJsonElement(bodyAsText()).jsonObject
 
     @Test
+    fun `record HEAD describes the UTF-8 GET representation and has an empty body`() = testApplication {
+        setupAdminRoutes()
+        val id = seed("ranked", 1)
+        transaction { PlayersTable.update { it[lastNickname] = "Léa 雪" } }
+        val url = "/v1/records/$id"
+
+        val get = client.get(url)
+        val head = client.head(url)
+        val json = get.bodyAsText()
+
+        assertEquals(HttpStatusCode.OK, get.status)
+        assertEquals(HttpStatusCode.OK, head.status)
+        assertContains(json, "Léa 雪")
+        assertEquals(json.encodeToByteArray().size.toLong(), head.contentLength())
+        assertEquals(get.contentType(), head.contentType())
+        assertEquals("no-store", head.headers[HttpHeaders.CacheControl])
+        assertEquals("", head.bodyAsText())
+    }
+
+    @Test
+    fun `public documentation serves its bundled UI and only public contract components`() = testApplication {
+        setupAdminRoutes()
+
+        val page = client.get("/v1/docs")
+        val html = page.bodyAsText()
+        val init = client.get("/v1/docs/init.js").bodyAsText()
+        val contract = client.get("/v1/openapi.json").json()
+        val components = contract.getValue("components").jsonObject
+
+        assertEquals(HttpStatusCode.OK, page.status)
+        for (asset in listOf("swagger-ui.css", "swagger-ui-bundle.js", "init.js")) {
+            assertContains(html, "/v1/docs/$asset")
+            assertEquals(HttpStatusCode.OK, client.get("/v1/docs/$asset").status, asset)
+        }
+        assertContains(init, "/v1/openapi.json")
+        assertEquals(JsonArray(emptyList()), contract["security"])
+        assertEquals(setOf("parameters", "schemas", "responses"), components.keys)
+        val fields = mapOf(
+            "Run" to setOf("id", "map", "category", "steamid", "nickname", "time_ms", "checkpoints", "gochecks", "has_replay"),
+            "RankedMap" to setOf("name"),
+            "RankedPlayer" to setOf("steamid", "nickname"),
+            "RankedOverview" to setOf("ranked_maps", "ranked_players", "world_records", "world_record_replays"),
+            "MapPage" to setOf("items", "next_cursor"),
+            "PlayerPage" to setOf("items", "next_cursor"),
+            "RunPage" to setOf("items", "next_cursor"),
+            "Problem" to setOf("title", "status", "detail"),
+        )
+        val schemas = components.getValue("schemas").jsonObject
+        assertEquals(fields.keys, schemas.keys)
+        fields.forEach { (name, properties) ->
+            assertEquals(properties, schemas.getValue(name).jsonObject.getValue("properties").jsonObject.keys, name)
+        }
+    }
+
+    @Test
+    fun `every documented resource advertises the same methods in the app`() = testApplication {
+        setupAdminRoutes()
+        val paths = client.get("/v1/openapi.json").json().getValue("paths").jsonObject
+
+        for ((template, operations) in paths) {
+            val url = template.replace("{map}", "ranked").replace("{steamid}", "STEAM_0:0:1")
+                .replace("{id}", "00000000-0000-0000-0000-000000000001")
+
+            val options = client.options(url)
+
+            assertEquals(HttpStatusCode.NoContent, options.status, template)
+            val allowed = options.headers[HttpHeaders.Allow]!!.lowercase().split(", ").toSet()
+            assertEquals(operations.jsonObject.keys, allowed, template)
+        }
+    }
+
+    @Test
     fun `collections page eligible data with a stable tie break and scoped cursors`() = testApplication {
         setupAdminRoutes()
         seed("a", 2)
@@ -216,9 +288,85 @@ class PublicRoutesTest {
         val schemas = contract["components"]!!.jsonObject["schemas"]!!.jsonObject
 
         assertEquals(schemas["Run"]!!.jsonObject["properties"]!!.jsonObject.keys, run.keys)
-        assertEquals(setOf("/v1/maps", "/v1/world-records", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay"),
-            contract["paths"]!!.jsonObject.keys)
+        assertEquals(
+            setOf("/v1/maps", "/v1/world-records", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay",
+                "/v1/players", "/v1/players/{steamid}/personal-bests", "/v1/records/{id}", "/v1/records/{id}/replay", "/v1/overview"),
+            contract["paths"]!!.jsonObject.keys,
+        )
         assertEquals(HttpStatusCode.NotFound, missing.status)
         assertEquals(404, missing.json()["status"]!!.jsonPrimitive.int)
+    }
+
+    @Test
+    fun `player directory and personal bests exclude pending runs and paginate both categories`() = testApplication {
+        setupAdminRoutes()
+        val pro = seed("a", 1)
+        val nub = seed("a", 1, "nub")
+        seed("b", 2)
+        seed("pending", 3, pending = true)
+        val player = "/v1/players/STEAM_0%3A0%3A1/personal-bests"
+
+        val directory = client.get("/v1/players?limit=1")
+        val directoryNext = client.get(directory.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
+        val first = client.get("$player?limit=1")
+        val second = client.get(first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
+        val onlyNub = client.get("$player?category=nub")
+        val exactMap = client.get("/v1/world-records?map=b")
+        val malformed = client.get("/v1/players/invalid/personal-bests")
+
+        assertEquals("STEAM_0:0:1", directory.json()["items"]!!.jsonArray.single().jsonObject["steamid"]!!.jsonPrimitive.content)
+        assertEquals("STEAM_0:0:2", directoryNext.json()["items"]!!.jsonArray.single().jsonObject["steamid"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, directoryNext.json()["next_cursor"])
+        assertEquals(pro.toString(), first.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(nub.toString(), second.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(second.json()["items"], onlyNub.json()["items"])
+        assertEquals("b", exactMap.json()["items"]!!.jsonArray.single().jsonObject["map"]!!.jsonPrimitive.content)
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+    }
+
+    @Test
+    fun `record replay signs the selected retained personal best and stops after moderation`() = testApplication {
+        val wr = seed("kz_test", 1)
+        val personalBest = seed("kz_test", 2, wr = false)
+        val storage = mockk<R2Client>()
+        coEvery { storage.presignedGetUrl("replays/$personalBest.krpz", 5.minutes) } returns "https://storage.example/personal-best"
+        setupAdminRoutes(r2Client = storage)
+        val raw = createClient { followRedirects = false }
+
+        val metadata = raw.get("/v1/records/$personalBest")
+        val download = raw.get("/v1/records/$personalBest/replay")
+        transaction { MapRecordsTable.update({ MapRecordsTable.id eq personalBest }) { it[flagged] = true } }
+        val withdrawn = raw.get("/v1/records/$personalBest/replay")
+        val hidden = raw.get("/v1/records/$personalBest")
+
+        assertNotEquals(wr, personalBest)
+        assertEquals(true, metadata.json()["has_replay"]!!.jsonPrimitive.boolean)
+        assertEquals(HttpStatusCode.TemporaryRedirect, download.status)
+        assertEquals("https://storage.example/personal-best", download.headers[HttpHeaders.Location])
+        assertEquals(HttpStatusCode.NotFound, withdrawn.status)
+        assertEquals(HttpStatusCode.NotFound, hidden.status)
+    }
+
+    @Test
+    fun `overview counts eligible data and replay listings retain the filter across pages`() = testApplication {
+        setupAdminRoutes()
+        val missingReplay = seed("a", 1)
+        seed("a", 1, "nub")
+        seed("b", 2)
+        seed("pending", 3, pending = true)
+        transaction { MapRecordsTable.update({ MapRecordsTable.id eq missingReplay }) { it[replayR2Key] = null } }
+
+        val overview = client.get("/v1/overview")
+        val first = client.get("/v1/world-records?has_replay=true&limit=1")
+        val nextLink = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
+        val next = client.get(nextLink)
+        val unfiltered = client.get(nextLink.replace("has_replay=true&", ""))
+
+        assertEquals(JsonObject(mapOf("ranked_maps" to JsonPrimitive(2), "ranked_players" to JsonPrimitive(2),
+            "world_records" to JsonPrimitive(3), "world_record_replays" to JsonPrimitive(2))), overview.json())
+        assertEquals("public, max-age=300", overview.headers[HttpHeaders.CacheControl])
+        assertTrue("has_replay=true" in nextLink)
+        assertEquals("b", next.json()["items"]!!.jsonArray.single().jsonObject["map"]!!.jsonPrimitive.content)
+        assertEquals(HttpStatusCode.BadRequest, unfiltered.status)
     }
 }

@@ -1,7 +1,9 @@
 package kz.global.api.api
 
 import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
 import io.ktor.server.application.*
+import io.ktor.server.http.content.staticResources
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -19,6 +21,7 @@ import java.util.HexFormat
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlin.uuid.Uuid
 
 private val problemType = ContentType.parse("application/problem+json")
 private val publicLog = LoggerFactory.getLogger("PublicRestApi")
@@ -31,13 +34,25 @@ private suspend fun ApplicationCall.problem(code: HttpStatusCode, detail: String
     respondText(Json.encodeToString(Problem(code.description, code.value, detail)), problemType, code)
 }
 
-private data class CachedPage(val json: String, val next: String?, val etag: String, val created: TimeMark) {
+private suspend fun ApplicationCall.respondPublicJson(json: String) {
+    if (request.httpMethod == HttpMethod.Head) {
+        respond(object : OutgoingContent.NoContent() {
+            override val status = HttpStatusCode.OK
+            override val contentType = ContentType.Application.Json
+            override val contentLength = json.toByteArray(Charsets.UTF_8).size.toLong()
+        })
+    } else {
+        respondText(json, ContentType.Application.Json)
+    }
+}
+
+private data class CachedResponse(val json: String, val next: String?, val etag: String, val created: TimeMark) {
     val age get() = created.elapsedNow().inWholeSeconds
 }
 
 private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, registry: MeterRegistry, val clock: TimeSource) {
     private val permits = Semaphore(maxConcurrent)
-    private val cache = LinkedHashMap<PublicQuery, CachedPage>(128, 0.75f, true)
+    private val cache = LinkedHashMap<PublicQuery, CachedResponse>(128, 0.75f, true)
 
     init {
         registry.gauge("kz.public.reads.active", permits) { (maxConcurrent - it.availablePermits).toDouble() }
@@ -52,18 +67,28 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
         return try { block() } finally { permits.release() }
     }
 
-    suspend inline fun <reified T> collection(call: ApplicationCall, query: PublicQuery, crossinline load: suspend () -> PublicPage<T>?) {
-        val hit = synchronized(cache) { cache[query]?.takeIf { it.age < 15 } }
+    suspend inline fun <reified T> collection(
+        call: ApplicationCall, query: PublicQuery, crossinline load: suspend () -> PublicPage<T>?,
+    ) = cached(call, query, nextCursor = { it.nextCursor }) { load() }
+
+    suspend inline fun <reified T> cached(
+        call: ApplicationCall,
+        query: PublicQuery,
+        maxAge: Long = 15,
+        crossinline nextCursor: (T) -> String? = { null },
+        crossinline load: suspend () -> T?,
+    ) {
+        val hit = synchronized(cache) { cache[query]?.takeIf { it.age < maxAge } }
         val result = hit ?: admitted(call) {
             val page = load()
             if (page == null) {
-                call.problem(HttpStatusCode.NotFound, "Ranked map not found")
+                call.problem(HttpStatusCode.NotFound, "Ranked resource not found")
                 return@admitted null
             }
             val json = Json.encodeToString(page)
             val digest = MessageDigest.getInstance("SHA-256").digest(json.toByteArray())
             val etag = "\"" + HexFormat.of().formatHex(digest) + "\""
-            CachedPage(json, page.nextCursor, etag, clock.markNow()).also {
+            CachedResponse(json, nextCursor(page), etag, clock.markNow()).also {
                 synchronized(cache) {
                     cache[query] = it
                     if (cache.size > 256) cache.remove(cache.keys.first())
@@ -71,11 +96,13 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
             }
         } ?: return
 
-        call.response.header(HttpHeaders.CacheControl, "public, max-age=${15 - result.age.coerceIn(0, 15)}")
+        call.response.header(HttpHeaders.CacheControl, "public, max-age=${maxAge - result.age.coerceIn(0, maxAge)}")
         call.response.header(HttpHeaders.ETag, result.etag)
         result.next?.let { cursor ->
             val params = Parameters.build {
                 query.category?.let { append("category", it) }
+                if (query.resource == PublicResource.WORLD_RECORDS) query.subject?.let { append("map", it) }
+                if (query.replaysOnly) append("has_replay", "true")
                 append("limit", query.limit.toString())
                 append("cursor", cursor)
             }
@@ -84,14 +111,8 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
         val tags = call.request.headers.getAll(HttpHeaders.IfNoneMatch).orEmpty().flatMap { it.split(',') }
         if (tags.any { it.trim() == "*" || it.trim().removePrefix("W/") == result.etag }) {
             call.respond(HttpStatusCode.NotModified)
-        } else if (call.request.httpMethod == HttpMethod.Head) {
-            call.respond(object : io.ktor.http.content.OutgoingContent.NoContent() {
-                override val status = HttpStatusCode.OK
-                override val contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8)
-                override val contentLength = result.json.toByteArray().size.toLong()
-            })
         } else {
-            call.respondText(result.json, ContentType.Application.Json)
+            call.respondPublicJson(result.json)
         }
     }
 }
@@ -101,10 +122,14 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
     val registry by inject<MeterRegistry>()
     val reads = PublicReads(PublicRankings(), maxConcurrent, registry, clock)
     route("/v1") {
+        staticResources("/docs", "public-docs")
         val spec = checkNotNull(PublicQuery::class.java.getResource("/openapi.json")).readText()
         get("/openapi.json") {
             call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
             call.respondText(spec, ContentType.Application.Json)
+        }
+        publicResource("/overview", PublicResource.OVERVIEW) { query ->
+            reads.cached(this, query, maxAge = 300) { reads.rankings.overview() }
         }
         publicResource("/maps", PublicResource.MAPS) { query ->
             reads.collection(this, query) {
@@ -113,28 +138,49 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
         }
         publicResource("/world-records", PublicResource.WORLD_RECORDS) { query ->
             reads.collection(this, query) {
-                query.page(reads.rankings.worldRecords(query.category, query.after, query.limit + 1)) {
+                query.page(reads.rankings.worldRecords(query.subject, query.category, query.after, query.limit + 1, query.replaysOnly)) {
                     listOf(it.map, it.category)
                 }
             }
         }
         publicResource("/maps/{map}/leaderboard", PublicResource.LEADERBOARD) { query ->
             reads.collection(this, query) {
-                reads.rankings.leaderboard(query.map!!, query.category!!, query.after, query.limit + 1)?.let { rows ->
+                reads.rankings.leaderboard(query.subject!!, query.category!!, query.after, query.limit + 1)?.let { rows ->
                     query.page(rows) { listOf(it.timeMs.toString(), it.steamid) }
                 }
             }
         }
         publicResource("/maps/{map}/replay", PublicResource.REPLAY) { query ->
             reads.admitted(this) {
-                val key = reads.rankings.replayKey(query.map!!, query.category!!)
-                if (key == null) {
-                    problem(HttpStatusCode.NotFound, "World-record replay not found")
+                redirectReplay(storage, reads.rankings.replayKey(query.subject!!, query.category!!))
+            }
+        }
+        publicResource("/players", PublicResource.PLAYERS) { query ->
+            reads.collection(this, query) {
+                query.page(reads.rankings.players(query.after.firstOrNull(), query.limit + 1)) { listOf(it.steamid) }
+            }
+        }
+        publicResource("/players/{steamid}/personal-bests", PublicResource.PERSONAL_BESTS) { query ->
+            reads.collection(this, query) {
+                query.page(reads.rankings.personalBests(query.subject!!, query.category, query.after, query.limit + 1)) {
+                    listOf(it.map, it.category)
+                }
+            }
+        }
+        publicResource("/records/{id}", PublicResource.RECORD) { query ->
+            reads.admitted(this) {
+                val run = reads.rankings.record(Uuid.parse(query.subject!!))
+                if (run == null) {
+                    problem(HttpStatusCode.NotFound, "Ranked record not found")
                 } else {
                     response.header(HttpHeaders.CacheControl, "no-store")
-                    response.header(HttpHeaders.Location, storage.presignedGetUrl(key, 5.minutes))
-                    respond(HttpStatusCode.TemporaryRedirect)
+                    respondPublicJson(Json.encodeToString(run))
                 }
+            }
+        }
+        publicResource("/records/{id}/replay", PublicResource.RECORD_REPLAY) { query ->
+            reads.admitted(this) {
+                redirectReplay(storage, reads.rankings.replayKey(Uuid.parse(query.subject!!)))
             }
         }
         route("/{unmatched...}") {
@@ -146,10 +192,20 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
     }
 }
 
+private suspend fun ApplicationCall.redirectReplay(storage: R2Client, key: String?) {
+    if (key == null) {
+        problem(HttpStatusCode.NotFound, "Replay not found")
+        return
+    }
+    response.header(HttpHeaders.CacheControl, "no-store")
+    response.header(HttpHeaders.Location, storage.presignedGetUrl(key, 5.minutes))
+    respond(HttpStatusCode.TemporaryRedirect)
+}
+
 private fun Route.publicResource(
     path: String, resource: PublicResource, serve: suspend ApplicationCall.(PublicQuery) -> Unit,
 ) = route(path) {
-    val allow = if (resource == PublicResource.REPLAY) "GET, OPTIONS" else "GET, HEAD, OPTIONS"
+    val allow = if (resource.isReplay) "GET, OPTIONS" else "GET, HEAD, OPTIONS"
     handle {
         call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
         call.response.header(HttpHeaders.AccessControlExposeHeaders, "ETag, Link, Retry-After")
@@ -161,14 +217,14 @@ private fun Route.publicResource(
                 call.respond(HttpStatusCode.NoContent)
             }
             HttpMethod.Get, HttpMethod.Head -> {
-                if (resource == PublicResource.REPLAY && call.request.httpMethod == HttpMethod.Head) {
+                if (resource.isReplay && call.request.httpMethod == HttpMethod.Head) {
                     call.response.header(HttpHeaders.Allow, allow)
                     call.problem(HttpStatusCode.MethodNotAllowed, "Replay downloads require GET")
                     return@handle
                 }
                 try {
-                    val map = call.pathParameters["map"]
-                    call.serve(PublicQuery.parse(resource, map, call.request.queryParameters))
+                    val subject = call.pathParameters["map"] ?: call.pathParameters["steamid"] ?: call.pathParameters["id"]
+                    call.serve(PublicQuery.parse(resource, subject, call.request.queryParameters))
                 } catch (invalid: InvalidPublicQuery) {
                     call.problem(HttpStatusCode.BadRequest, invalid.message ?: "Invalid query")
                 } catch (cancelled: CancellationException) {
