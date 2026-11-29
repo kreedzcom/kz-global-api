@@ -2,12 +2,14 @@ package kz.global.api.db
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import com.zaxxer.hikari.metrics.micrometer.MicrometerMetricsTrackerFactory
+import io.micrometer.core.instrument.MeterRegistry
 import kz.global.api.config.DatabaseConfig
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
 
-class DatabaseFactory(private val config: DatabaseConfig) {
+class DatabaseFactory(private val config: DatabaseConfig, private val meters: MeterRegistry) {
 
     private val log = LoggerFactory.getLogger(DatabaseFactory::class.java)
     private var dataSource: HikariDataSource? = null
@@ -36,6 +38,7 @@ class DatabaseFactory(private val config: DatabaseConfig) {
         val hikariConfig = HikariConfig().apply {
             jdbcUrl = config.url
             maximumPoolSize = config.maximumPoolSize
+            metricsTrackerFactory = MicrometerMetricsTrackerFactory(meters)
             isAutoCommit = false
             transactionIsolation = "TRANSACTION_REPEATABLE_READ"
             if (config.username != null) {

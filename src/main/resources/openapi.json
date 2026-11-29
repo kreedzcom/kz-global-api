@@ -1,0 +1,916 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KZ Global public API",
+    "version": "1.0.0",
+    "description": "Anonymous HTTPS reads. Map publication follows global leaderboard eligibility. Cursor pagination reflects live rankings."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/v1/maps": {
+      "get": {
+        "summary": "List ranked maps by name",
+        "operationId": "getMaps",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "List ranked maps by name",
+        "operationId": "headMaps",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsMaps",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/world-records": {
+      "get": {
+        "summary": "List current world records by map and category",
+        "operationId": "getWorldRecords",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "List current world records by map and category",
+        "operationId": "headWorldRecords",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsWorldRecords",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/maps/{map}/leaderboard": {
+      "get": {
+        "summary": "List personal bests by time then SteamID",
+        "operationId": "getLeaderboard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/map"
+          },
+          {
+            "$ref": "#/components/parameters/mapCategory"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "List personal bests by time then SteamID",
+        "operationId": "headLeaderboard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/map"
+          },
+          {
+            "$ref": "#/components/parameters/mapCategory"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsLeaderboard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/map"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/maps/{map}/replay": {
+      "get": {
+        "summary": "Download the current world-record replay",
+        "operationId": "getReplay",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/map"
+          },
+          {
+            "$ref": "#/components/parameters/mapCategory"
+          }
+        ],
+        "responses": {
+          "307": {
+            "description": "Follow Location with GET for the compressed KRP bytes. The URL expires in five minutes.",
+            "headers": {
+              "Location": {
+                "description": "Signed R2 download URL.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsReplay",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/map"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "map": {
+        "name": "map",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]+$",
+          "maxLength": 255
+        }
+      },
+      "category": {
+        "name": "category",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pro",
+            "nub"
+          ]
+        }
+      },
+      "mapCategory": {
+        "name": "category",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pro",
+            "nub"
+          ],
+          "default": "pro"
+        }
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      },
+      "cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Opaque continuation for the same collection and filter."
+      },
+      "validator": {
+        "name": "If-None-Match",
+        "in": "header",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid map, filter, limit or cursor.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Missing": {
+        "description": "Ranked map or eligible replay is unavailable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Method": {
+        "description": "Method unavailable. See Allow.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "headers": {
+          "Allow": {
+            "description": "Supported methods.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Busy": {
+        "description": "Public reads at capacity. Retry after the indicated delay.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Delay in seconds.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Failure": {
+        "description": "Internal server error.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "RankedMap": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Run": {
+        "type": "object",
+        "required": [
+          "id",
+          "map",
+          "category",
+          "steamid",
+          "nickname",
+          "time_ms",
+          "checkpoints",
+          "gochecks"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "map": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "pro",
+              "nub"
+            ]
+          },
+          "steamid": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "time_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "checkpoints": {
+            "type": "integer"
+          },
+          "gochecks": {
+            "type": "integer"
+          }
+        }
+      },
+      "MapPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedMap"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "title",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
