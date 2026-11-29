@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kz.global.api.domain.maps.MapWhitelist
 import kz.global.api.domain.rankings.PublicRankings
 import kz.global.api.storage.R2Client
 import org.koin.ktor.ext.inject
@@ -46,7 +47,7 @@ private suspend fun ApplicationCall.respondPublicJson(json: String) {
     }
 }
 
-private data class CachedResponse(val json: String, val next: String?, val etag: String, val created: TimeMark) {
+private data class CachedResponse(val json: String, val next: String?, val etag: String, val created: TimeMark, val catalogVersion: Long) {
     val age get() = created.elapsedNow().inWholeSeconds
 }
 
@@ -78,7 +79,8 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
         crossinline nextCursor: (T) -> String? = { null },
         crossinline load: suspend () -> T?,
     ) {
-        val hit = synchronized(cache) { cache[query]?.takeIf { it.age < maxAge } }
+        val version = MapWhitelist.catalogVersion()
+        val hit = synchronized(cache) { cache[query]?.takeIf { it.catalogVersion == version && it.age < maxAge } }
         val result = hit ?: admitted(call) {
             val page = load()
             if (page == null) {
@@ -88,7 +90,7 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
             val json = Json.encodeToString(page)
             val digest = MessageDigest.getInstance("SHA-256").digest(json.toByteArray())
             val etag = "\"" + HexFormat.of().formatHex(digest) + "\""
-            CachedResponse(json, nextCursor(page), etag, clock.markNow()).also {
+            CachedResponse(json, nextCursor(page), etag, clock.markNow(), version).also {
                 synchronized(cache) {
                     cache[query] = it
                     if (cache.size > 256) cache.remove(cache.keys.first())
@@ -96,7 +98,8 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
             }
         } ?: return
 
-        call.response.header(HttpHeaders.CacheControl, "public, max-age=${maxAge - result.age.coerceIn(0, maxAge)}")
+        val clientMaxAge = if (query.resource == PublicResource.OVERVIEW) maxAge - result.age.coerceIn(0, maxAge) else 0
+        call.response.header(HttpHeaders.CacheControl, "public, max-age=$clientMaxAge")
         call.response.header(HttpHeaders.ETag, result.etag)
         result.next?.let { cursor ->
             val params = Parameters.build {

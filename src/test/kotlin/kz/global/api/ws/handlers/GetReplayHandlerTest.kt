@@ -1,5 +1,9 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.ws.MapChangePayload
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.domain.replays.FakeR2Client
 import kz.global.api.domain.replays.ReplayService
@@ -65,6 +69,7 @@ class GetReplayHandlerTest {
         insertWrRecord("kz_replay", "pro", "0_00020000_steam_abc", "replays/pro.krpz")
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_replay"
+        session.mapAnnouncement = MapChangePayload("kz_replay", TEST_BSP)
 
         handler.handle(session, envelope("kz_replay", msgId = 5L))
 
@@ -83,6 +88,7 @@ class GetReplayHandlerTest {
         insertWrRecord("kz_both", "pro", "0_00020000_steam_pro", "replays/pro.krpz", gochecks = 0)
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_both"
+        session.mapAnnouncement = MapChangePayload("kz_both", TEST_BSP)
 
         handler.handle(session, envelope("kz_both"))
 
@@ -102,11 +108,14 @@ class GetReplayHandlerTest {
                 it[PlayersTable.steamid] = "STEAM_0:0:1"
                 it[lastNickname] = "Player"
             }
+            approveTestMap("kz_pro_missing")
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = nubId
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_pro_missing"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = 30_000L
                 it[MapRecordsTable.checkpoints] = 5
                 it[MapRecordsTable.gochecks] = 2
@@ -114,11 +123,14 @@ class GetReplayHandlerTest {
                 it[MapRecordsTable.pluginVersionId] = pvId
                 it[MapRecordsTable.replayR2Key] = "replays/nub.krpz"
             }
+            approveTestMap("kz_pro_missing")
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = proId
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_pro_missing"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = 20_000L
                 it[MapRecordsTable.checkpoints] = 0
                 it[MapRecordsTable.gochecks] = 0
@@ -138,6 +150,7 @@ class GetReplayHandlerTest {
         }
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_pro_missing"
+        session.mapAnnouncement = MapChangePayload("kz_pro_missing", TEST_BSP)
 
         handler.handle(session, envelope("kz_pro_missing"))
 
@@ -159,7 +172,8 @@ class GetReplayHandlerTest {
     fun `handle returns error when no WR replay exists`() = runTest {
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_noreplay"
-        transaction { MapsTable.insertIgnore { it[name] = "kz_noreplay" } }
+        transaction { approveTestMap("kz_noreplay") }
+        session.mapAnnouncement = MapChangePayload("kz_noreplay", TEST_BSP)
 
         handler.handle(session, envelope("kz_noreplay"))
 
@@ -198,11 +212,14 @@ class GetReplayHandlerTest {
                 it[PlayersTable.steamid] = "STEAM_0:0:1"
                 it[lastNickname] = "Player"
             }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = if (category == "pro") 20_000L else 30_000L
                 it[MapRecordsTable.checkpoints] = if (gochecks == 0) 0 else 5
                 it[MapRecordsTable.gochecks] = gochecks

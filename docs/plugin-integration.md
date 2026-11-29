@@ -2,6 +2,10 @@
 
 This guide describes the `cs16kz` wire contract and how to register a release with `kz-global-api`.
 
+## BSP approval
+
+Send the current BSP identity on `HELLO` and each `MAP_CHANGE`. Keep the approval generation with the run from start through replay upload. Always confirm queued approvals after reconnecting, including records from earlier maps. Local gameplay, player joins and ban handling continue while a map is excluded. [WebSocket approval contract](websocket-protocol.md#bsp-approval)
+
 ## 1. Add `plugin_version` and `plugin_checksum` to `hello`
 
 The API validates the plugin build on connect. Add two fields to the `hello` payload:

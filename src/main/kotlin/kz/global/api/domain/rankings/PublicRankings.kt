@@ -50,9 +50,7 @@ class PublicRankings {
         }
     }
 
-    private fun eligibleWorldRecords() = (wr innerJoin runs)
-        .select(wr.mapName)
-        .where { runs.leaderboardEligible() }
+    private fun approvedMaps() = MapsTable.select(MapsTable.name).where { MapsTable.activeBspSha256.isNotNull() }
 
     suspend fun overview(): RankedOverview = read {
         val mapCount = wr.mapName.countDistinct()
@@ -64,9 +62,9 @@ class PublicRankings {
     }
 
     suspend fun maps(after: String?, count: Int): List<RankedMap> = read {
-        eligibleWorldRecords().withDistinct()
-            .apply { if (after != null) andWhere { wr.mapName greater after } }
-            .orderBy(wr.mapName).limit(count).map { RankedMap(it[wr.mapName]) }
+        approvedMaps()
+            .apply { if (after != null) andWhere { MapsTable.name greater after } }
+            .orderBy(MapsTable.name).limit(count).map { RankedMap(it[MapsTable.name]) }
     }
 
     suspend fun worldRecords(
@@ -87,7 +85,7 @@ class PublicRankings {
     }
 
     suspend fun leaderboard(map: String, category: String, after: List<String>, count: Int): List<RankedRun>? = read {
-        if (eligibleWorldRecords().andWhere { wr.mapName eq map }.limit(1).empty()) return@read null
+        if (approvedMaps().andWhere { MapsTable.name eq map }.limit(1).empty()) return@read null
         val best = if (category == "pro") BestProRecordsTable else BestNubRecordsTable
         val mapColumn = if (category == "pro") BestProRecordsTable.mapName else BestNubRecordsTable.mapName
         (best innerJoin runs).join(players, JoinType.INNER, runs.playerSteamid, players.steamid)

@@ -1,10 +1,12 @@
 package kz.global.api.api
 
+import kz.global.api.support.setTestMapMinimumTime
+import kz.global.api.support.approveTestMap
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
-import kz.global.api.db.tables.MapMinimumTimesTable
+import kz.global.api.db.tables.MapRevisionsTable
 import kz.global.api.db.tables.MapsTable
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.adminAuth
@@ -62,12 +64,7 @@ class MapTimesRouteTest {
         setupAdminRoutes()
         transaction {
             MapsTable.insertIgnore { it[name] = "kz_bhop" }
-            MapMinimumTimesTable.insert {
-                it[mapName] = "kz_bhop"
-                it[minTimeMs] = 15_000L
-                it[updatedBy] = "admin"
-                it[updatedAt] = Clock.System.now()
-            }
+            setTestMapMinimumTime("kz_bhop", 15_000L)
         }
 
         val response = client.get("/admin/map-times") {
@@ -88,6 +85,7 @@ class MapTimesRouteTest {
     fun `PUT map-times inserts a new minimum time`() = testApplication {
         setupAdminRoutes()
 
+        transaction { approveTestMap("kz_canyon") }
         val response = client.put("/admin/map-times/kz_canyon") {
             header(HttpHeaders.Authorization, adminAuth())
             contentType(ContentType.Application.Json)
@@ -96,9 +94,9 @@ class MapTimesRouteTest {
 
         assertEquals(HttpStatusCode.NoContent, response.status)
         val minTime = transaction {
-            MapMinimumTimesTable.selectAll()
-                .where { MapMinimumTimesTable.mapName eq "kz_canyon" }
-                .single()[MapMinimumTimesTable.minTimeMs]
+            MapRevisionsTable.selectAll()
+                .where { MapRevisionsTable.mapName eq "kz_canyon" }
+                .single()[MapRevisionsTable.minTimeMs]
         }
         assertEquals(20_000L, minTime)
     }
@@ -106,6 +104,7 @@ class MapTimesRouteTest {
     @Test
     fun `PUT map-times updates an existing minimum time`() = testApplication {
         setupAdminRoutes()
+        transaction { approveTestMap("kz_canyon") }
         client.put("/admin/map-times/kz_canyon") {
             header(HttpHeaders.Authorization, adminAuth())
             contentType(ContentType.Application.Json)
@@ -120,9 +119,9 @@ class MapTimesRouteTest {
 
         assertEquals(HttpStatusCode.NoContent, response.status)
         val minTime = transaction {
-            MapMinimumTimesTable.selectAll()
-                .where { MapMinimumTimesTable.mapName eq "kz_canyon" }
-                .single()[MapMinimumTimesTable.minTimeMs]
+            MapRevisionsTable.selectAll()
+                .where { MapRevisionsTable.mapName eq "kz_canyon" }
+                .single()[MapRevisionsTable.minTimeMs]
         }
         assertEquals(30_000L, minTime)
     }
@@ -134,12 +133,7 @@ class MapTimesRouteTest {
         setupAdminRoutes()
         transaction {
             MapsTable.insertIgnore { it[name] = "kz_del" }
-            MapMinimumTimesTable.insert {
-                it[mapName] = "kz_del"
-                it[minTimeMs] = 10_000L
-                it[updatedBy] = "admin"
-                it[updatedAt] = Clock.System.now()
-            }
+            setTestMapMinimumTime("kz_del", 10_000L)
         }
 
         val response = client.delete("/admin/map-times/kz_del") {
@@ -147,12 +141,12 @@ class MapTimesRouteTest {
         }
 
         assertEquals(HttpStatusCode.NoContent, response.status)
-        val count = transaction {
-            MapMinimumTimesTable.selectAll()
-                .where { MapMinimumTimesTable.mapName eq "kz_del" }
-                .count()
+        val minimum = transaction {
+            MapRevisionsTable.selectAll()
+                .where { MapRevisionsTable.mapName eq "kz_del" }
+                .single()[MapRevisionsTable.minTimeMs]
         }
-        assertEquals(0L, count)
+        assertNull(minimum)
     }
 
     @Test

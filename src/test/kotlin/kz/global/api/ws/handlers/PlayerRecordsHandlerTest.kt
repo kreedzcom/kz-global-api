@@ -1,5 +1,8 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.testSecurityConfig
@@ -75,11 +78,14 @@ class PlayerRecordsHandlerTest {
         val sid = steamid
         transaction {
             MapsTable.insertIgnore { it[name] = map }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = sid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = timeMs
                 it[MapRecordsTable.checkpoints] = checkpoints
                 it[MapRecordsTable.gochecks] = gochecks

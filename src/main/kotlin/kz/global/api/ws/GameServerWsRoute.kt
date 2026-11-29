@@ -111,6 +111,7 @@ fun Routing.gameServerWsRoute(trustedProxies: Set<InetAddress>) {
                         runCatching {
                             when (envelope.msgType) {
                                 MsgType.HELLO -> helloHandler.handle(session, envelope)
+                                MsgType.CHECK_MAP_APPROVAL -> mapChangeHandler.checkApproval(session, envelope)
                                 MsgType.MAP_CHANGE -> mapChangeHandler.handle(session, envelope)
                                 MsgType.PLAYER_JOIN -> playerJoinHandler.handle(session, envelope)
                                 MsgType.PLAYER_LEAVE -> playerLeaveHandler.handle(session, envelope)

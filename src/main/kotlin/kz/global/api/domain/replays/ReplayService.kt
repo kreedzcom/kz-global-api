@@ -1,7 +1,11 @@
 package kz.global.api.domain.replays
 
 import kz.global.api.config.SecurityConfig
+import kz.global.api.domain.maps.MapWhitelist
 import kz.global.api.db.tables.BestNubRecordsTable
+import kz.global.api.db.tables.LegacyReplayCleanupTable
+import org.jetbrains.exposed.v1.jdbc.andWhere
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import kz.global.api.db.tables.BestProRecordsTable
 import kz.global.api.db.tables.MapRecordsTable
 import kz.global.api.db.tables.WorldRecordsTable
@@ -135,6 +139,11 @@ class ReplayService(
     }
 
     @Synchronized
+    fun discardUpload(serverId: Int, localUid: String) {
+        removeUpload(UploadKey(serverId, localUid))
+    }
+
+    @Synchronized
     fun receive(chunk: ReplayChunk, serverId: Int): ReplayAssemblyResult {
         evictStaleUploads()
         val key = UploadKey(serverId, chunk.localUid)
@@ -209,6 +218,9 @@ class ReplayService(
             suspendTransaction {
                 if (!lockActiveRecordServer(recordId)) return@suspendTransaction false
                 if (!lockRecordMap(recordId)) return@suspendTransaction false
+                val record = MapRecordsTable.selectAll().where { MapRecordsTable.id eq recordId }.singleOrNull()
+                    ?: return@suspendTransaction false
+                if (!MapWhitelist.acceptsReplay(record)) return@suspendTransaction false
                 MapRecordsTable.update({
                     (MapRecordsTable.id eq recordId) and
                         (MapRecordsTable.flagged eq flagged) and
@@ -251,7 +263,7 @@ class ReplayService(
                     .select(MapRecordsTable.id, MapRecordsTable.replayR2Key)
                     .where {
                         (MapRecordsTable.mapName eq mapName) and
-                            categoryFilter and
+                            MapRecordsTable.onActiveRevision() and categoryFilter and
                             (MapRecordsTable.flagged eq false) and
                             MapRecordsTable.replayR2Key.isNotNull() and
                             (MapRecordsTable.id notInList top10Ids.toList())
@@ -270,7 +282,7 @@ class ReplayService(
                         maxAttempts = 1
                         if (!lockRecordMap(recordId)) return@suspendTransaction false
                         val current = MapRecordsTable.selectAll()
-                            .where { MapRecordsTable.id eq recordId }.singleOrNull()
+                            .where { (MapRecordsTable.id eq recordId) and MapRecordsTable.onActiveRevision() }.singleOrNull()
                             ?: return@suspendTransaction false
                         if (current[MapRecordsTable.flagged] ||
                             current[MapRecordsTable.replayR2Key] != r2Key ||
@@ -305,8 +317,8 @@ class ReplayService(
         return r2Client.presignedGetUrl(r2Key)
     }
 
-    suspend fun getWrReplayPresignedUrl(mapName: String): WrReplayUrl? = withContext(ioDispatcher) {
-        findWrReplayRecord(mapName, "pro")?.let { record ->
+    suspend fun getWrReplayPresignedUrl(mapName: String, sha256: String? = null): WrReplayUrl? = withContext(ioDispatcher) {
+        findWrReplayRecord(mapName, "pro", sha256)?.let { record ->
             return@withContext WrReplayUrl(
                 recordId = record.id,
                 url = r2Client.presignedGetUrl(record.r2Key),
@@ -318,7 +330,7 @@ class ReplayService(
         if (proWrExists(mapName)) {
             return@withContext null
         }
-        findWrReplayRecord(mapName, "nub")?.let { record ->
+        findWrReplayRecord(mapName, "nub", sha256)?.let { record ->
             return@withContext WrReplayUrl(
                 recordId = record.id,
                 url = r2Client.presignedGetUrl(record.r2Key),
@@ -350,7 +362,7 @@ class ReplayService(
 
     private data class WrReplayRecord(val id: Uuid, val r2Key: String, val localUid: String)
 
-    private suspend fun findWrReplayRecord(mapName: String, category: String): WrReplayRecord? =
+    private suspend fun findWrReplayRecord(mapName: String, category: String, sha256: String?): WrReplayRecord? =
         withContext(ioDispatcher) {
             suspendTransaction {
                 (WorldRecordsTable innerJoin MapRecordsTable)
@@ -361,6 +373,7 @@ class ReplayService(
                             MapRecordsTable.leaderboardEligible() and
                             MapRecordsTable.replayR2Key.isNotNull()
                     }
+                    .apply { if (sha256 != null) andWhere { MapRecordsTable.bspSha256 eq sha256 } }
                     .singleOrNull()
                     ?.let { row ->
                         val key = row[MapRecordsTable.replayR2Key] ?: return@let null
@@ -398,6 +411,24 @@ class ReplayService(
             }
         }
 
+    suspend fun purgeLegacyReplays() = withContext(ioDispatcher) {
+        val keys = suspendTransaction {
+            LegacyReplayCleanupTable.selectAll().limit(100).map { it[LegacyReplayCleanupTable.objectKey] }
+        }
+        for (key in keys) {
+            try {
+                r2Client.delete(key)
+                suspendTransaction {
+                    LegacyReplayCleanupTable.deleteWhere { objectKey eq key }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("Could not remove legacy replay {}", key, e)
+            }
+        }
+    }
+
     suspend fun gcOldReplays(daysOld: Long = 90) {
         log.info("Starting replay GC (>{} days old, non-WR)...", daysOld)
         val cutoff = Clock.System.now().minus(daysOld.days)
@@ -408,7 +439,7 @@ class ReplayService(
                     .leftJoin(WorldRecordsTable, { MapRecordsTable.id }, { WorldRecordsTable.recordId })
                     .select(MapRecordsTable.id, MapRecordsTable.replayR2Key)
                     .where {
-                        MapRecordsTable.replayR2Key.isNotNull() and
+                        MapRecordsTable.onActiveRevision() and MapRecordsTable.replayR2Key.isNotNull() and
                             (MapRecordsTable.flagged eq false) and
                             (MapRecordsTable.createdAt less cutoff) and
                             WorldRecordsTable.recordId.isNull()

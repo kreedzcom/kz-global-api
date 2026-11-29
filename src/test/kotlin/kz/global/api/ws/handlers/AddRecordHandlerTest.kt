@@ -1,5 +1,7 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approvedRecordPayload
+import kz.global.api.support.setTestMapMinimumTime
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kz.global.api.db.tables.*
@@ -78,7 +80,7 @@ class AddRecordHandlerTest {
     fun `handle sends RECORD_ACK on accepted run`() = runTest {
         val (session, sent) = mockSession(serverId, pluginVersionId)
 
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-ok", 0, 0)))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-ok", 0, 0)))
 
         val frame = sent().single()
         assertEquals(MsgType.RECORD_ACK, frame.msgType)
@@ -89,7 +91,7 @@ class AddRecordHandlerTest {
     fun `handle echoes local_uid in RECORD_ACK`() = runTest {
         val (session, sent) = mockSession(serverId, pluginVersionId)
 
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-echo", 0, 0)))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-echo", 0, 0)))
 
         assertEquals("uid-echo", sent().single().data.jsonObject["local_uid"]!!.jsonPrimitive.content)
     }
@@ -98,7 +100,7 @@ class AddRecordHandlerTest {
     fun `handle echoes msgId in RECORD_ACK`() = runTest {
         val (session, sent) = mockSession(serverId, pluginVersionId)
 
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-id", 0, 0), msgId = 77L))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-id", 0, 0), msgId = 77L))
 
         assertEquals(77L, sent().single().msgId)
     }
@@ -106,10 +108,10 @@ class AddRecordHandlerTest {
     @Test
     fun `handle sends RECORD_ACK with is_pb false on duplicate submission`() = runTest {
         val (session, _) = mockSession(serverId, pluginVersionId)
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)))
 
         val (session2, sent2) = mockSession(serverId, pluginVersionId)
-        handler.handle(session2, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)))
+        handler.handle(session2, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)))
 
         val frame = sent2().single()
         assertEquals(MsgType.RECORD_ACK, frame.msgType)
@@ -119,17 +121,11 @@ class AddRecordHandlerTest {
     @Test
     fun `handle sends ERROR on rejected run`() = runTest {
         transaction {
-            MapsTable.insert { it[name] = "kz_fast" }
-            MapMinimumTimesTable.insert {
-                it[mapName] = "kz_fast"
-                it[minTimeMs] = 10_000L
-                it[updatedBy] = "admin"
-                it[updatedAt] = kotlin.time.Clock.System.now()
-            }
+            setTestMapMinimumTime("kz_fast", 10_000L)
         }
         val (session, sent) = mockSession(serverId, pluginVersionId)
 
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_fast", 1_000L, "uid-rejected", 0, 0)))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_fast", 1_000L, "uid-rejected", 0, 0)))
 
         val frame = sent().single()
         assertEquals(MsgType.ERROR, frame.msgType)
@@ -200,7 +196,7 @@ class AddRecordHandlerTest {
     fun `handle sends ERROR when add record rate limit exceeded`() = runTest {
         val strictHandler = AddRecordHandler(recordService, testWsRateLimitersStrict())
         val (session, sent) = mockSession(serverId, pluginVersionId)
-        val payload = AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-rl-1", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-rl-1", 0, 0)
 
         strictHandler.handle(session, envelope(payload))
         strictHandler.handle(session, envelope(payload.copy(localUid = "uid-rl-2")))
@@ -215,7 +211,7 @@ class AddRecordHandlerTest {
     fun `handle sends ERROR without HELLO`() = runTest {
         val (session, sent) = mockSession(serverId, pluginVersionId = 0)
 
-        handler.handle(session, envelope(AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-no-hello", 0, 0)))
+        handler.handle(session, envelope(approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-no-hello", 0, 0)))
 
         val frame = sent().single()
         assertEquals(MsgType.ERROR, frame.msgType)

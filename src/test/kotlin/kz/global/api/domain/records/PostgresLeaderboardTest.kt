@@ -1,5 +1,6 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.approvedRecordPayload
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kotlinx.coroutines.async
@@ -7,6 +8,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kz.global.api.db.tables.*
 import kz.global.api.domain.players.PlayerBanService
+import kz.global.api.domain.maps.MapWhitelist
 import kz.global.api.domain.rankings.PublicRankings
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEventBus
@@ -53,7 +55,7 @@ class PostgresLeaderboardTest {
             PlayerBanService(AuditLogger()),
             testSecurityConfig(),
         )
-        val fast = AddRecordPayload("STEAM_0:0:11", "kz_pg", 20_000, "shared", 0, 0)
+        val fast = approvedRecordPayload("STEAM_0:0:11", "kz_pg", 20_000, "shared", 0, 0)
         val slow = fast.copy(timeMs = 25_000)
 
         val submissions = listOf(
@@ -95,5 +97,17 @@ class PostgresLeaderboardTest {
         assertEquals(slowId.toString(), rankings.worldRecords("kz_pg", "pro", emptyList(), 2).single().id)
         assertNull(rankings.replayKey(fastId))
         assertEquals("replays/$slowId.krpz", rankings.replayKey(slowId))
+
+        val pending = assertIs<RecordResult.Accepted>(service.submit(firstServer, version, fast.copy(localUid = "revoke-race")))
+        val finalization = async { service.finalizePendingLeaderboard(pending.recordId, "replays/${pending.recordId}.krpz") }
+        val revocation = async { MapWhitelist.change(fast.mapName, null, "test") }
+        val finalizedBeforeRevocation = finalization.await()
+        assertEquals(MapWhitelist.Change.UPDATED, revocation.await())
+        assertNull(rankings.leaderboard(fast.mapName, "pro", emptyList(), 10))
+        assertNull(rankings.replayKey(pending.recordId))
+        MapWhitelist.change(fast.mapName, fast.bsp, "test")
+        assertEquals(RecordResult.MapApprovalObsolete, service.submit(firstServer, version, fast))
+        assertFalse(service.finalizePendingLeaderboard(pending.recordId, "replays/late.krpz"))
+        assertEquals(finalizedBeforeRevocation, rankings.record(pending.recordId) != null)
     }
 }

@@ -85,6 +85,13 @@ fun Application.module() {
         while (isActive) {
             delay(30.seconds)
             service.evictStaleUploads()
+            try {
+                service.purgeLegacyReplays()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("Legacy replay cleanup unavailable", e)
+            }
         }
     }
     monitor.subscribe(ApplicationStopPreparing) {
@@ -133,6 +140,7 @@ fun Application.module() {
         pluginVersionsRoute()
         recordsRoute()
         mapTimesRoute()
+        mapWhitelistRoute()
         playersRoute()
         mapsReplayRoute()
         eventLogRoute()

@@ -1,5 +1,8 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.domain.broadcast.BroadcastService
 import kz.global.api.events.KzEventBus
@@ -52,7 +55,7 @@ class MapChangeHandlerTest {
 
     private fun envelope(map: String) = WsEnvelope(
         msgType = MsgType.MAP_CHANGE,
-        data = Json.encodeToJsonElement(MapChangePayload(map)),
+        data = Json.encodeToJsonElement(MapChangePayload(map, TEST_BSP, "1")),
     )
 
     private fun broadcastService(): BroadcastService =
@@ -79,11 +82,14 @@ class MapChangeHandlerTest {
                 it[steamid] = "STEAM_0:0:1"
                 it[lastNickname] = "WrHolder"
             }
+            approveTestMap("kz_canyon")
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_canyon"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[timeMs] = 28_000L
                 it[checkpoints] = 12
                 it[gochecks] = 0
@@ -105,12 +111,12 @@ class MapChangeHandlerTest {
     }
 
     @Test
-    fun `handle sends no frame when map is not in the database`() = runTest {
+    fun `handle explicitly denies unknown BSP`() = runTest {
         val handler = MapChangeHandler(broadcastService())
         val (session, sent) = mockSession()
 
         handler.handle(session, envelope("kz_unknown"))
 
-        assertTrue(sent().isEmpty())
+        assertEquals(MsgType.MAP_APPROVAL, sent().single().msgType)
     }
 }

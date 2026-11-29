@@ -49,6 +49,21 @@ internal fun lockRecordMap(recordId: Uuid): Boolean {
 }
 
 class LeaderboardRepairService {
+    fun rebuildMap(mapName: String) {
+        BestProRecordsTable.deleteWhere { BestProRecordsTable.mapName eq mapName }
+        BestNubRecordsTable.deleteWhere { BestNubRecordsTable.mapName eq mapName }
+        WorldRecordsTable.deleteWhere { WorldRecordsTable.mapName eq mapName }
+        val players = MapRecordsTable.select(MapRecordsTable.playerSteamid)
+            .where { (MapRecordsTable.mapName eq mapName) and MapRecordsTable.leaderboardEligible() }
+            .withDistinct().map { it[MapRecordsTable.playerSteamid] }
+        for (steamid in players) {
+            recomputePlayerBest(steamid, mapName, isPro = true)
+            recomputePlayerBest(steamid, mapName, isPro = false)
+        }
+        recomputeWorldRecord(mapName, "pro")
+        recomputeWorldRecord(mapName, "nub")
+    }
+
 
     fun captureWrIds(mapName: String): Pair<Uuid?, Uuid?> =
         wrRecordId(mapName, "pro") to wrRecordId(mapName, "nub")

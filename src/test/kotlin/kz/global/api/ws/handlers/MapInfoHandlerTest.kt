@@ -1,5 +1,8 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.domain.broadcast.BroadcastService
 import kz.global.api.events.KzEventBus
@@ -77,11 +80,14 @@ class MapInfoHandlerTest {
                 it[steamid] = "STEAM_0:0:1"
                 it[lastNickname] = "WrHolder"
             }
+            approveTestMap("kz_canyon")
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_canyon"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[timeMs] = 28_000L
                 it[checkpoints] = 12
                 it[gochecks] = 0

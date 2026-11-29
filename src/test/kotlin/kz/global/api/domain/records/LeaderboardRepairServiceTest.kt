@@ -1,5 +1,8 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.support.TestDatabase
 import kz.global.api.util.uuidV7
@@ -235,11 +238,14 @@ class LeaderboardRepairServiceTest {
                 it[PlayersTable.steamid] = steamid
                 it[lastNickname] = "Player"
             }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = steamid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = timeMs
                 it[MapRecordsTable.checkpoints] = checkpoints
                 it[MapRecordsTable.gochecks] = gochecks

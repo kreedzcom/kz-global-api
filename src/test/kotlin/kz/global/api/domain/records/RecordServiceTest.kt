@@ -1,5 +1,10 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.setTestMapMinimumTime
+import kz.global.api.support.approvedRecordPayload
+import kz.global.api.domain.maps.BspIdentity
+import kz.global.api.domain.maps.MapWhitelist
+import kz.global.api.domain.rankings.PublicRankings
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kz.global.api.db.tables.*
@@ -71,12 +76,43 @@ class RecordServiceTest {
     // ─── Basic acceptance ────────────────────────────────────────────────────
 
     @Test
+    fun `a replacement BSP starts fresh and restoring the original rejects old queue work`() = runTest {
+        val map = "kz_revision"
+        val original = BspIdentity("a".repeat(64), 123)
+        val replacement = BspIdentity("b".repeat(64), 456)
+        val run = AddRecordPayload(steamid, map, 20_000, "uid-r1", 0, 0, original)
+        val rankings = PublicRankings()
+
+        assertEquals(RecordResult.MapApprovalObsolete, service.submit(serverId, pluginVersionId, run))
+        MapWhitelist.change(map, original, "operator")
+        val queued = run.copy(approvalGeneration = MapWhitelist.decision(map, original).generation)
+        val finished = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, queued))
+        val pending = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, queued.copy(localUid = "pending")))
+        assertTrue(service.finalizePendingLeaderboard(finished.recordId, "replays/original.krpz"))
+
+        MapWhitelist.change(map, replacement, "operator")
+        assertNull(rankings.record(finished.recordId))
+        assertNull(rankings.replayKey(finished.recordId))
+        assertTrue(rankings.leaderboard(map, "pro", emptyList(), 10)!!.isEmpty())
+        assertEquals(RecordResult.MapApprovalObsolete, service.submit(serverId, pluginVersionId, queued))
+        assertFalse(service.finalizePendingLeaderboard(pending.recordId, "replays/late.krpz"))
+
+        MapWhitelist.change(map, original, "operator")
+
+        assertNotEquals(queued.approvalGeneration, MapWhitelist.decision(map, original).generation)
+        assertEquals(RecordResult.MapApprovalObsolete, service.submit(serverId, pluginVersionId, queued))
+        assertFalse(service.finalizePendingLeaderboard(pending.recordId, "replays/late.krpz"))
+        assertEquals(finished.recordId.toString(), rankings.leaderboard(map, "pro", emptyList(), 10)!!.single().id)
+        assertEquals("replays/original.krpz", rankings.replayKey(finished.recordId))
+    }
+
+    @Test
     fun `submit inserts placeholder player when PLAYER_JOIN was not received`() = runTest {
         transaction {
             val sid = steamid
             PlayersTable.deleteWhere { PlayersTable.steamid eq sid }
         }
-        val payload = AddRecordPayload(steamid, "kz_canyon", 32_000L, "uid-nojoin", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 32_000L, "uid-nojoin", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 
@@ -89,7 +125,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit accepts a valid pro run and returns Accepted`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-001", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-001", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 
@@ -99,7 +135,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit accepts a nub run with gochecks`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_canyon", 35_000L, "uid-002", 6, 5)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 35_000L, "uid-002", 6, 5)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 
@@ -109,7 +145,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit stores checkpoints when gochecks is zero`() = runTest {
-        val payload = AddRecordPayload(
+        val payload = approvedRecordPayload(
             steamid = steamid,
             mapName = "kz_gc_pro",
             timeMs = 22_000L,
@@ -151,7 +187,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit with positive gochecks skips pro world record`() = runTest {
-        val payload = AddRecordPayload(
+        val payload = approvedRecordPayload(
             steamid = steamid,
             mapName = "kz_gc_nub",
             timeMs = 22_000L,
@@ -182,7 +218,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit is idempotent for duplicate local_uid`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-dup", 0, 0)
         val first = service.submit(serverId, pluginVersionId, payload) as RecordResult.Accepted
 
         val second = service.submit(serverId, pluginVersionId, payload)
@@ -199,7 +235,7 @@ class RecordServiceTest {
                 it[accessKey] = ByteArray(16) { 1 }
             }[GameServersTable.id]
         }
-        val original = AddRecordPayload(steamid, "kz_canyon", 30_000L, "uid-shared", 0, 0)
+        val original = approvedRecordPayload(steamid, "kz_canyon", 30_000L, "uid-shared", 0, 0)
         val distinct = original.copy(timeMs = 31_000L)
 
         val first = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, original))
@@ -218,14 +254,9 @@ class RecordServiceTest {
     fun `submit rejects time below map minimum`() = runTest {
         transaction {
             MapsTable.insertIgnore { it[name] = "kz_fast" }
-            MapMinimumTimesTable.insert {
-                it[mapName] = "kz_fast"
-                it[minTimeMs] = 10_000L
-                it[updatedBy] = "admin"
-                it[updatedAt] = Clock.System.now()
-            }
+            setTestMapMinimumTime("kz_fast", 10_000L)
         }
-        val payload = AddRecordPayload(steamid, "kz_fast", 5_000L, "uid-rejected", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_fast", 5_000L, "uid-rejected", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 
@@ -236,14 +267,9 @@ class RecordServiceTest {
     fun `submit accepts time exactly at map minimum`() = runTest {
         transaction {
             MapsTable.insertIgnore { it[name] = "kz_exact" }
-            MapMinimumTimesTable.insert {
-                it[mapName] = "kz_exact"
-                it[minTimeMs] = 10_000L
-                it[updatedBy] = "admin"
-                it[updatedAt] = Clock.System.now()
-            }
+            setTestMapMinimumTime("kz_exact", 10_000L)
         }
-        val payload = AddRecordPayload(steamid, "kz_exact", 10_000L, "uid-exact", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_exact", 10_000L, "uid-exact", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 
@@ -254,7 +280,7 @@ class RecordServiceTest {
 
     @Test
     fun `pro run sets only pro world record`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_wr", 20_000L, "uid-wr", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_wr", 20_000L, "uid-wr", 0, 0)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
         assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
@@ -275,7 +301,7 @@ class RecordServiceTest {
 
     @Test
     fun `nub run with gochecks sets only nub world record`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_nub", 40_000L, "uid-nub-wr", 10, 3)
+        val payload = approvedRecordPayload(steamid, "kz_nub", 40_000L, "uid-nub-wr", 10, 3)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
         assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
@@ -298,7 +324,7 @@ class RecordServiceTest {
 
     @Test
     fun `faster run replaces world record`() = runTest {
-        val slow = AddRecordPayload(steamid, "kz_race", 50_000L, "uid-slow", 0, 0)
+        val slow = approvedRecordPayload(steamid, "kz_race", 50_000L, "uid-slow", 0, 0)
         val slowResult = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, slow))
         assertTrue(service.finalizePendingLeaderboard(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
         val steamid2 = "STEAM_0:0:99999"
@@ -308,7 +334,7 @@ class RecordServiceTest {
                 it[lastNickname] = "Faster"
             }
         }
-        val fast = AddRecordPayload(steamid2, "kz_race", 30_000L, "uid-fast", 0, 0)
+        val fast = approvedRecordPayload(steamid2, "kz_race", 30_000L, "uid-fast", 0, 0)
 
         val fastResult = service.submit(serverId, pluginVersionId, fast) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
@@ -323,7 +349,7 @@ class RecordServiceTest {
 
     @Test
     fun `slower run does not replace world record`() = runTest {
-        val fast = AddRecordPayload(steamid, "kz_hold", 20_000L, "uid-hold-fast", 0, 0)
+        val fast = approvedRecordPayload(steamid, "kz_hold", 20_000L, "uid-hold-fast", 0, 0)
         val fastResult = service.submit(serverId, pluginVersionId, fast) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
         val steamid2 = "STEAM_0:0:77777"
@@ -333,7 +359,7 @@ class RecordServiceTest {
                 it[lastNickname] = "Slower"
             }
         }
-        val slow = AddRecordPayload(steamid2, "kz_hold", 40_000L, "uid-hold-slow", 0, 0)
+        val slow = approvedRecordPayload(steamid2, "kz_hold", 40_000L, "uid-hold-slow", 0, 0)
 
         val slowResult = service.submit(serverId, pluginVersionId, slow) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
@@ -355,10 +381,10 @@ class RecordServiceTest {
 
     @Test
     fun `pro run slower than player nub run does not overwrite nub best`() = runTest {
-        val nub = AddRecordPayload(steamid, "kz_mix", 20_000L, "uid-mix-nub", 8, 5)
+        val nub = approvedRecordPayload(steamid, "kz_mix", 20_000L, "uid-mix-nub", 8, 5)
         val nubResult = service.submit(serverId, pluginVersionId, nub) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(nubResult.recordId, "replays/${nubResult.recordId}.krpz"))
-        val pro = AddRecordPayload(steamid, "kz_mix", 25_000L, "uid-mix-pro", 0, 0)
+        val pro = approvedRecordPayload(steamid, "kz_mix", 25_000L, "uid-mix-pro", 0, 0)
 
         val proResult = service.submit(serverId, pluginVersionId, pro) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(proResult.recordId, "replays/${proResult.recordId}.krpz"))
@@ -383,7 +409,7 @@ class RecordServiceTest {
 
     @Test
     fun `submit records persist latency observation`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_canyon", 32_000L, "uid-latency", 0, 0)
+        val payload = approvedRecordPayload(steamid, "kz_canyon", 32_000L, "uid-latency", 0, 0)
 
         service.submit(serverId, pluginVersionId, payload)
 

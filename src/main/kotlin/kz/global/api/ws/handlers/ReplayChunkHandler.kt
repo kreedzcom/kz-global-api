@@ -1,6 +1,8 @@
 package kz.global.api.ws.handlers
 
 import kz.global.api.db.tables.MapRecordsTable
+import kz.global.api.db.tables.MapRevisionsTable
+import kz.global.api.domain.maps.MapWhitelist
 import kz.global.api.domain.records.RecordService
 import kz.global.api.domain.replays.KrpReplayValidator
 import kz.global.api.domain.replays.KrpValidation
@@ -50,6 +52,12 @@ class ReplayChunkHandler(
 
         log.debug("Server {}: chunk {}/{} for uid={}", session.serverId, chunk.index + 1, chunk.total, chunk.localUid)
 
+        if (uploadIdentity(session.serverId, chunk.localUid) == null) {
+            replayService.discardUpload(session.serverId, chunk.localUid)
+            session.sendJson(MsgType.FILE_ACK, 0, FileAckPayload(chunk.localUid, true, false, "map_approval_obsolete"))
+            return
+        }
+
         when (val assembly = replayService.receive(chunk, session.serverId)) {
             is ReplayAssemblyResult.Pending -> return
             is ReplayAssemblyResult.Rejected -> {
@@ -76,22 +84,28 @@ class ReplayChunkHandler(
                         log.error("Server {}: failed to commit replay for {}", session.serverId, chunk.localUid, e)
                         null
                     }
-                    session.sendJson(MsgType.FILE_ACK, 0, FileAckPayload(chunk.localUid, playable != null, playable))
+                    val obsolete = playable == false && uploadIdentity(session.serverId, chunk.localUid) == null
+                    session.sendJson(MsgType.FILE_ACK, 0, FileAckPayload(chunk.localUid, playable != null, playable,
+                        if (obsolete) "map_approval_obsolete" else null))
                 }.invokeOnCompletion { assembly.close() }
             }
         }
     }
 
-    private suspend fun findRecord(serverId: Int, localUid: String) = withContext(ioDispatcher) {
+    private suspend fun uploadIdentity(serverId: Int, localUid: String) = withContext(ioDispatcher) {
         suspendTransaction {
             MapRecordsTable.selectAll().where {
                 (MapRecordsTable.localUid eq localUid) and (MapRecordsTable.serverId eq serverId)
-            }.singleOrNull()
+            }.singleOrNull()?.takeIf { MapWhitelist.acceptsReplay(it) }?.let { record ->
+                val crc = MapWhitelist.revision(record[MapRecordsTable.mapName], checkNotNull(record[MapRecordsTable.bspSha256]))
+                    ?.get(MapRevisionsTable.crc32) ?: return@let null
+                record to crc
+            }
         }
     }
 
     private suspend fun finishReplay(serverId: Int, localUid: String, bytes: ByteArray): Boolean? {
-        val record = findRecord(serverId, localUid) ?: return null
+        val (record, crc) = uploadIdentity(serverId, localUid) ?: return false
         val flagged = record[MapRecordsTable.flagged]
         val existingKey = record[MapRecordsTable.replayR2Key]
         if (flagged && existingKey != null) return false
@@ -100,7 +114,7 @@ class ReplayChunkHandler(
         val map = record[MapRecordsTable.mapName]
         val gochecks = record[MapRecordsTable.gochecks]
         val category = replayService.categoryForGochecks(gochecks)
-        val identity = ReplayIdentity(record[MapRecordsTable.playerSteamid], map, record[MapRecordsTable.checkpoints], gochecks)
+        val identity = ReplayIdentity(record[MapRecordsTable.playerSteamid], map, record[MapRecordsTable.checkpoints], gochecks, crc)
         val validation = validationSlots.withPermit {
             withContext(ioDispatcher) { KrpReplayValidator.validate(bytes, identity) }
         }
@@ -119,7 +133,7 @@ class ReplayChunkHandler(
         }
         if (!committed) {
             replayService.discardUnattachedReplay(key)
-            val winner = findRecord(serverId, localUid) ?: return null
+            val (winner, _) = uploadIdentity(serverId, localUid) ?: return false
             if (winner[MapRecordsTable.replayR2Key] == null) return null
             return validation is KrpValidation.Accepted && !winner[MapRecordsTable.flagged]
         }

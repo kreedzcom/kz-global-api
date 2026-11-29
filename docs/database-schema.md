@@ -5,6 +5,12 @@ Public pages use the world record primary key for map/category order. Migration 
 PostgreSQL in production. Flyway manages all migrations from `src/main/resources/db/migration/`.  
 H2 (PostgreSQL compatibility mode) is used in tests — see `TestDatabase` in `src/test`.
 
+## Map revisions and approval
+
+`map_revision` stores the exact BSP's full SHA-256 and IEEE CRC32 under the map name. It also holds the revision's minimum time. The map row points to its active revision and holds an approval generation. `map_record` retains the submitted revision and generation. Public PB and WR materializations contain the active revision. An approval change rebuilds those rows within the map transaction. Completed runs on other revisions remain archived.
+
+The pre-launch whitelist migration inventories old replay keys in `legacy_replay_cleanup` before removing legacy records and rankings. The API deletes those objects in batches and retires each key after storage confirms deletion.
+
 ### Pre-launch rollout
 
 The server-scoped replay identity change revises migration V2. Use a fresh PostgreSQL schema for this pre-launch rollout. A database with the previous V2 applied will fail Flyway checksum validation. Preserve any data you need before resetting a pre-launch database. An environment that must retain its existing data needs a forward migration before adopting this change.

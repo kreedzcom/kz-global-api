@@ -83,6 +83,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
                 single { ReplayService(get(), get(), get()) }
                 single { RecordService(get(), get(), get(), get(), get()) }
                 single { LeaderboardRepairService() }
+                single { broadcastBinding ?: BroadcastService(get(), get(), Dispatchers.Unconfined, testScope) }
                 single(named("applicationCoroutineScope")) { testScope }
                 single {
                     RecordAdminService(
@@ -105,6 +106,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
             pluginVersionsRoute()
             recordsRoute()
             mapTimesRoute()
+            mapWhitelistRoute()
             playersRoute()
             mapsReplayRoute()
             eventLogRoute()

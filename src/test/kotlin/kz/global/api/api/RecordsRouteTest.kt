@@ -1,5 +1,8 @@
 package kz.global.api.api
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import aws.sdk.kotlin.services.s3.S3Client
 import aws.sdk.kotlin.services.s3.model.DeleteObjectRequest
 import aws.sdk.kotlin.services.s3.model.DeleteObjectResponse
@@ -86,11 +89,14 @@ class RecordsRouteTest {
                     it[lastNickname] = "Player"
                 }
             }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[MapRecordsTable.playerSteamid] = sid
                 it[MapRecordsTable.mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = timeMs
                 it[MapRecordsTable.checkpoints] = checkpoints
                 it[MapRecordsTable.gochecks] = gochecks

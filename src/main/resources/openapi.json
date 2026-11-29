@@ -14,7 +14,7 @@
   "paths": {
     "/v1/maps": {
       "get": {
-        "summary": "List ranked maps by name",
+        "summary": "List approved maps by name",
         "operationId": "getMaps",
         "parameters": [
           {
@@ -44,7 +44,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -74,7 +74,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -99,7 +99,7 @@
         }
       },
       "head": {
-        "summary": "List ranked maps by name",
+        "summary": "List approved maps by name",
         "operationId": "headMaps",
         "parameters": [
           {
@@ -129,7 +129,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -152,7 +152,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -236,7 +236,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -266,7 +266,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -330,7 +330,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -353,7 +353,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -434,7 +434,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -464,7 +464,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -528,7 +528,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -551,7 +551,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -707,7 +707,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -737,7 +737,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -792,7 +792,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -815,7 +815,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -896,7 +896,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -926,7 +926,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -987,7 +987,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -1010,7 +1010,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Public, with at most 15 seconds of freshness.",
+                "description": "Public. Revalidate before reuse.",
                 "schema": {
                   "type": "string"
                 }
@@ -1481,7 +1481,7 @@
         }
       },
       "Missing": {
-        "description": "Ranked map or eligible replay is unavailable.",
+        "description": "Approved map or eligible replay is unavailable.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1708,7 +1708,7 @@
           "ranked_maps": {
             "type": "integer",
             "minimum": 0,
-            "description": "Ranked maps"
+            "description": "Approved maps"
           },
           "ranked_players": {
             "type": "integer",

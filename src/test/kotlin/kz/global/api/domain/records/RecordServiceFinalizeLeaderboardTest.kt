@@ -1,5 +1,6 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.approvedRecordPayload
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kz.global.api.db.tables.*
@@ -63,7 +64,7 @@ class RecordServiceFinalizeLeaderboardTest {
 
     @Test
     fun `finalizePendingLeaderboard applies best table after replay lands`() = runTest {
-        val payload = AddRecordPayload("STEAM_0:0:77", "kz_finalize", 25_000L, "uid-finalize", 0, 0)
+        val payload = approvedRecordPayload("STEAM_0:0:77", "kz_finalize", 25_000L, "uid-finalize", 0, 0)
 
         val submit = service.submit(serverId, pluginVersionId, payload)
         assertIs<RecordResult.Accepted>(submit)
@@ -84,7 +85,7 @@ class RecordServiceFinalizeLeaderboardTest {
 
     @Test
     fun `shared deactivation fences record and replay commits`() = runTest {
-        val payload = AddRecordPayload("STEAM_0:0:77", "kz_revoked", 25_000L, "uid-before", 0, 0)
+        val payload = approvedRecordPayload("STEAM_0:0:77", "kz_revoked", 25_000L, "uid-before", 0, 0)
         val before = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
         transaction {
             GameServersTable.update({ GameServersTable.id eq serverId }) { it[active] = false }

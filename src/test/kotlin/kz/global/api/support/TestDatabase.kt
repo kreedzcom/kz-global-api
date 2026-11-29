@@ -33,10 +33,11 @@ object TestDatabase {
      */
     fun truncateAll() {
         transaction(database) {
+            exec("UPDATE map SET active_bsp_sha256 = NULL, approval_generation = NULL")
             listOf(
                 "world_record", "best_nub_record", "best_pro_record",
                 "map_record", "map_minimum_time", "replay_upload_session",
-                "event_log", "plugin_version", "game_server", "player", "map",
+                "event_log", "plugin_version", "game_server", "player", "map_revision", "map", "legacy_replay_cleanup",
             ).forEach { table -> exec("DELETE FROM $table") }
         }
     }

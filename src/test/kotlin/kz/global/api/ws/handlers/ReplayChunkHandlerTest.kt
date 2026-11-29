@@ -1,5 +1,8 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kz.global.api.db.tables.*
 import kz.global.api.domain.players.PlayerBanService
@@ -136,6 +139,7 @@ class ReplayChunkHandlerTest {
     fun `handle does not ack while replay assembly is pending`() = runTest {
         val (session, sent) = mockSession(serverId)
         val uid = "uid-pending"
+        insertRecord(serverId, "kz_pending", uid)
         val part = ReplayServiceTest.ZSTD_MAGIC + ByteArray(8)
 
         handler.handle(session, ReplayServiceTest.buildChunk(uid, part, 0, 2))
@@ -147,6 +151,7 @@ class ReplayChunkHandlerTest {
     fun `handle sends FILE_ACK false on CRC mismatch`() = runTest {
         val (session, sent) = mockSession(serverId)
         val uid = "uid-bad-crc"
+        insertRecord(serverId, "kz_bad_crc", uid)
         val payload = ReplayServiceTest.ZSTD_MAGIC + ByteArray(4)
 
         handler.handle(session, ReplayServiceTest.buildChunk(uid, payload, 0, 1, badCrc = true))
@@ -158,7 +163,7 @@ class ReplayChunkHandlerTest {
     }
 
     @Test
-    fun `handle sends FILE_ACK false when no map_record for this server`() = runTest {
+    fun `handle retires uploads without a record for this server`() = runTest {
         insertRecord(serverId, "kz_wrong", "uid-no-record")
         val (session, sent) = mockSession(otherServerId)
         val uid = "uid-no-record"
@@ -168,7 +173,9 @@ class ReplayChunkHandlerTest {
 
         val frame = sent().single()
         assertEquals(MsgType.FILE_ACK, frame.msgType)
-        assertFalse(frame.data.jsonObject["status"]!!.jsonPrimitive.boolean)
+        assertTrue(frame.data.jsonObject["status"]!!.jsonPrimitive.boolean)
+        assertFalse(frame.data.jsonObject["playable"]!!.jsonPrimitive.boolean)
+        assertEquals("map_approval_obsolete", frame.data.jsonObject["code"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -403,11 +410,14 @@ class ReplayChunkHandlerTest {
         val recordTimeMs = timeMs
         transaction {
             MapsTable.insertIgnore { it[name] = map }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = sid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = recordTimeMs
                 it[checkpoints] = 0
                 it[gochecks] = 0

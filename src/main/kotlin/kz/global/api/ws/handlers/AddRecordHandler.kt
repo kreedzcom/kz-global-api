@@ -61,6 +61,8 @@ class AddRecordHandler(
             RecordResult.ServerInactive -> {
                 session.socket.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Server revoked"))
             }
+            RecordResult.MapApprovalObsolete ->
+                session.sendError(envelope.msgId, "Map approval is missing or obsolete", retryable = false, code = "map_approval_obsolete")
             is RecordResult.Accepted -> {
                 session.sendJson(MsgType.RECORD_ACK, envelope.msgId, RecordAckPayload(
                     id = result.recordId.toString(),

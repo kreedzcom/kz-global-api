@@ -1,5 +1,6 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.approvedRecordPayload
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kz.global.api.db.tables.*
@@ -66,7 +67,7 @@ class RecordServiceBanTest {
 
     @Test
     fun `submit rejects banned player`() = runTest {
-        val payload = AddRecordPayload("STEAM_0:0:99999", "kz_test", 30_000L, "uid-ban", 0, 0)
+        val payload = approvedRecordPayload("STEAM_0:0:99999", "kz_test", 30_000L, "uid-ban", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 

@@ -30,6 +30,8 @@ class GameServerSession(
     @Volatile var pluginVersionId: Int = 0
 
     @Volatile var currentMap: String = ""
+    @Volatile var mapAnnouncement: MapChangePayload? = null
+    val mapSync = kotlinx.coroutines.sync.Mutex()
     private val _players = mutableMapOf<String, ConnectedPlayer>()
     private val _playerCount = AtomicInteger(0)
     private val mutex = Mutex()
@@ -56,7 +58,7 @@ class GameServerSession(
         socket.send(Frame.Text(wsEncodeJson.encodeToString(envelope)))
     }
 
-    suspend fun sendError(msgId: Long, message: String, retryable: Boolean? = null) {
-        sendJson(MsgType.ERROR, msgId, ErrorPayload(message, retryable))
+    suspend fun sendError(msgId: Long, message: String, retryable: Boolean? = null, code: String? = null) {
+        sendJson(MsgType.ERROR, msgId, ErrorPayload(message, retryable, code))
     }
 }

@@ -1,5 +1,8 @@
 package kz.global.api.domain.replays
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kz.global.api.config.R2Config
 import kz.global.api.db.tables.*
@@ -500,11 +503,14 @@ class ReplayServiceDbTest {
         val recordTimeMs = timeMs
         transaction {
             MapsTable.insertIgnore { it[name] = map }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = sid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = recordTimeMs
                 it[checkpoints] = 0
                 it[gochecks] = 0
