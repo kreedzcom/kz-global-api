@@ -1,5 +1,8 @@
 package kz.global.api.api
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -53,11 +56,14 @@ class PublicRoutesTest {
         val sid = "STEAM_0:0:$player"
         MapsTable.insertIgnore { it[name] = map }
         PlayersTable.insertIgnore { it[steamid] = sid; it[lastNickname] = "Player $player" }
+        approveTestMap(map)
         MapRecordsTable.insert {
             it[id] = runId
             it[serverId] = server
             it[playerSteamid] = sid
             it[mapName] = map
+            it[bspSha256] = TEST_BSP.sha256
+            it[approvalGeneration] = TEST_GENERATION
             it[timeMs] = 10_000
             it[checkpoints] = 0
             it[gochecks] = if (category == "pro") 0 else 1
@@ -172,7 +178,7 @@ class PublicRoutesTest {
         val wrPage = client.get("/v1/world-records?limit=1")
         val wrNext = client.get(wrPage.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
 
-        assertEquals(listOf("a", "b"), maps.map { it.jsonObject["name"]!!.jsonPrimitive.content })
+        assertEquals(listOf("a", "b", "private"), maps.map { it.jsonObject["name"]!!.jsonPrimitive.content })
         assertEquals("Player 1", first.json()["items"]!!.jsonArray.single().jsonObject["nickname"]!!.jsonPrimitive.content)
         assertEquals("Player 2", second["items"]!!.jsonArray.single().jsonObject["nickname"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, second["next_cursor"])
@@ -241,7 +247,7 @@ class PublicRoutesTest {
         assertEquals("no-store", download.headers[HttpHeaders.CacheControl])
         assertEquals(HttpStatusCode.NotFound, withdrawn.status)
         assertNull(withdrawn.headers[HttpHeaders.Location])
-        assertTrue(refreshed["items"]!!.jsonArray.isEmpty())
+        assertEquals("map", refreshed["items"]!!.jsonArray.single().jsonObject.getValue("name").jsonPrimitive.content)
     }
 
     @Test

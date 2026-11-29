@@ -1,5 +1,8 @@
 package kz.global.api.ws.handlers
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.domain.broadcast.BroadcastService
 import kz.global.api.events.AuditLogger
@@ -70,7 +73,7 @@ class HelloHandlerTest {
     private fun envelope(version: String, checksum: String, map: String, msgId: Long = 0L) = WsEnvelope(
         msgType = MsgType.HELLO,
         msgId = msgId,
-        data = Json.encodeToJsonElement(HelloPayload(version, checksum, map)),
+        data = Json.encodeToJsonElement(HelloPayload(version, checksum, map, TEST_BSP, "1")),
     )
 
     @Test
@@ -183,11 +186,14 @@ class HelloHandlerTest {
                 it[steamid] = "STEAM_0:0:1"
                 it[lastNickname] = "WrHolder"
             }
+            approveTestMap("kz_canyon")
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_canyon"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[timeMs] = 28_000L
                 it[checkpoints] = 12
                 it[gochecks] = 0

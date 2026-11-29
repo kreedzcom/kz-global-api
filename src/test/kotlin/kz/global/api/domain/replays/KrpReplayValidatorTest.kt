@@ -42,6 +42,17 @@ class KrpReplayValidatorTest {
     }
 
     @Test
+    fun `rejects a same-name replay with the wrong BSP CRC32`() {
+        val compressed = KrpFixtures.compress("STEAM_0:0:42", "kz_canyon", 3, 1)
+
+        val matching = KrpReplayValidator.validate(compressed, identity.copy(mapCrc32 = 0))
+        val mismatched = KrpReplayValidator.validate(compressed, identity.copy(mapCrc32 = 1))
+
+        assertIs<KrpValidation.Accepted>(matching)
+        assertRejected(mismatched, KrpRejectReason.MAP_CHECKSUM)
+    }
+
+    @Test
     fun `rejects checkpoints that do not match`() {
         val compressed = KrpFixtures.compress("STEAM_0:0:42", "kz_canyon", 9, 1)
 

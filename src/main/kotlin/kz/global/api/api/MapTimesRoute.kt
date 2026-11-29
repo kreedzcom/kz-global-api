@@ -5,15 +5,15 @@ import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kz.global.api.db.tables.MapMinimumTimesTable
+import kz.global.api.db.tables.MapRevisionsTable
 import kz.global.api.db.tables.MapsTable
-import kotlinx.coroutines.Dispatchers
+import kz.global.api.domain.maps.MapWhitelist
+import kz.global.api.security.AdminActor
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
-import kotlin.time.Clock
 
 @Serializable
 data class MapMinimumTimeEntry(
@@ -28,17 +28,31 @@ data class SetMapMinimumTimeRequest(
     @SerialName("min_time_ms") val minTimeMs: Long,
 )
 
+private suspend fun updateMinimumTime(name: String, time: Long?, actor: String?) = suspendTransaction {
+    if (!MapWhitelist.lockMap(name)) return@suspendTransaction false
+    val sha = MapWhitelist.active(name)?.get(MapsTable.activeBspSha256) ?: return@suspendTransaction false
+    MapRevisionsTable.update({
+        (MapRevisionsTable.mapName eq name) and (MapRevisionsTable.sha256 eq sha)
+    }) {
+        it[minTimeMs] = time
+        it[minTimeUpdatedBy] = time?.let { actor ?: "admin" }
+        it[minTimeUpdatedAt] = time?.let { kotlin.time.Clock.System.now() }
+    } == 1
+}
+
 fun Route.mapTimesRoute() {
     route("/admin/map-times") {
         authenticate("admin") {
             get {
                 val entries = suspendTransaction {
-                    MapMinimumTimesTable.selectAll().map { row ->
+                    (MapRevisionsTable innerJoin MapsTable).selectAll().where {
+                        (MapRevisionsTable.sha256 eq MapsTable.activeBspSha256) and MapRevisionsTable.minTimeMs.isNotNull()
+                    }.map { row ->
                         MapMinimumTimeEntry(
-                            mapName = row[MapMinimumTimesTable.mapName],
-                            minTimeMs = row[MapMinimumTimesTable.minTimeMs],
-                            updatedBy = row[MapMinimumTimesTable.updatedBy],
-                            updatedAt = row[MapMinimumTimesTable.updatedAt].toString(),
+                            mapName = row[MapRevisionsTable.mapName],
+                            minTimeMs = checkNotNull(row[MapRevisionsTable.minTimeMs]),
+                            updatedBy = row[MapRevisionsTable.minTimeUpdatedBy].orEmpty(),
+                            updatedAt = row[MapRevisionsTable.minTimeUpdatedAt]?.toString().orEmpty(),
                         )
                     }
                 }
@@ -51,25 +65,19 @@ fun Route.mapTimesRoute() {
 
                 val req = call.receive<SetMapMinimumTimeRequest>()
 
-                suspendTransaction {
-                    MapsTable.insertIgnore { it[name] = mapName }
-                    MapMinimumTimesTable.upsert(MapMinimumTimesTable.mapName) {
-                        it[MapMinimumTimesTable.mapName] = mapName
-                        it[minTimeMs] = req.minTimeMs
-                        it[updatedBy] = "admin"
-                        it[updatedAt] = Clock.System.now()
-                    }
+                if (!MapWhitelist.validName(mapName) || req.minTimeMs <= 0) {
+                    return@put call.respond(HttpStatusCode.BadRequest, "Invalid map name or minimum time")
                 }
-                call.respond(HttpStatusCode.NoContent)
+                val updated = updateMinimumTime(mapName, req.minTimeMs, AdminActor.fromCall(call))
+                call.respond(if (updated) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
             }
 
             delete("/{mapName}") {
                 val mapName = call.parameters["mapName"]
                     ?: return@delete call.respond(HttpStatusCode.BadRequest, "Missing mapName")
 
-                suspendTransaction {
-                    MapMinimumTimesTable.deleteWhere { MapMinimumTimesTable.mapName eq mapName }
-                }
+                if (!MapWhitelist.validName(mapName)) return@delete call.respond(HttpStatusCode.BadRequest)
+                updateMinimumTime(mapName, null, null)
                 call.respond(HttpStatusCode.NoContent)
             }
         }

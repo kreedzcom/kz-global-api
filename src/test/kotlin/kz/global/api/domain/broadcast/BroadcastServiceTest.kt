@@ -1,5 +1,9 @@
 package kz.global.api.domain.broadcast
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.ws.MapChangePayload
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import kz.global.api.db.tables.*
 import kz.global.api.events.KzEvent
 import kz.global.api.events.KzEventBus
@@ -67,7 +71,7 @@ class BroadcastServiceTest {
 
     @Test
     fun `getMapInfo returns payload with null WRs when map exists but has no records`() = runTest {
-        transaction { MapsTable.insertIgnore { it[name] = "kz_empty" } }
+        transaction { approveTestMap("kz_empty") }
         val service = service()
 
         val result = service.getMapInfo("kz_empty")
@@ -92,6 +96,7 @@ class BroadcastServiceTest {
                 it[lengthTier] = 0
                 it[difficulty] = 0
             }
+            approveTestMap("bkz_goldbhop")
         }
         val service = service()
 
@@ -192,6 +197,7 @@ class BroadcastServiceTest {
         val (session1, sent1) = mockSession(1)
         val (session2, sent2) = mockSession(2)
         session1.currentMap = "kz_bc"
+        session1.mapAnnouncement = MapChangePayload("kz_bc", TEST_BSP)
         session2.currentMap = "kz_other"
 
         val serviceScope = CoroutineScope(Dispatchers.Unconfined + Job())
@@ -284,11 +290,14 @@ class BroadcastServiceTest {
                 it[PlayersTable.steamid] = sid
                 it[lastNickname] = "Player"
             }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = sid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[MapRecordsTable.timeMs] = timeMs
                 it[MapRecordsTable.checkpoints] = checkpoints
                 it[MapRecordsTable.gochecks] = gochecks

@@ -1,11 +1,11 @@
 # Public REST API
 
-Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. Each public map has an eligible global world record.
+Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. An admin's BSP approval makes a map public immediately.
 
 - `GET /v1/overview` returns aggregate counts for ranked maps, ranked players, current world records, and current world records with a retained replay. The counts can be cached for up to five minutes.
-- `GET /v1/maps` lists ranked maps by name.
+- `GET /v1/maps` lists approved maps by name.
 - `GET /v1/world-records` lists current records by map name and category. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only world records with an associated replay.
-- `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.
+- `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. An approved map with no entries in the selected category has an empty collection.
 - `GET /v1/maps/{map}/replay` redirects to the current WR's compressed KRP file using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
 
 - `GET /v1/players` lists runners with an eligible personal best, ordered by SteamID.
@@ -14,13 +14,13 @@ Use HTTPS on the deployment's API hostname. Browser clients can issue credential
 
 Run responses include `has_replay` for discoverability. A replay can be pruned or withdrawn after a listing is served.
 
-Map-specific resources default to `pro`. Map names are case-sensitive. A missing ranked map or replay returns 404. Flagged records and runs pending verification are excluded. SteamIDs and nicknames are public. Replay files also contain the runner's SteamID.
+Map-specific resources default to `pro`. Map names are case-sensitive. A missing approval or replay returns 404. Archived revisions are excluded. Flagged records and runs pending verification are excluded. SteamIDs and nicknames are public. Replay files also contain the runner's SteamID.
 
 ## Reading collections
 
 Each page contains `items` and `next_cursor`. Follow the relative URL in the HTTP `Link` header with `rel="next"`, or submit `next_cursor` as `cursor` using the same resource and category. The last page has a null cursor. The default page size is 25 and the maximum is 100. Rankings can change between pages.
 
-Successful pages have an ETag and permit up to 15 seconds of caching. Send `If-None-Match` on a later GET to receive 304 when the representation matches. HEAD returns collection metadata. OPTIONS lists the supported methods. Signed redirects and application errors use `Cache-Control: no-store`.
+Successful collection pages have an ETag and require revalidation. The API can reuse recently rendered pages and invalidates them when approval changes. Send `If-None-Match` on a later GET to receive 304 when the representation matches. HEAD returns collection metadata. OPTIONS lists the supported methods. Signed redirects and application errors use `Cache-Control: no-store`.
 
 ```sh
 curl -i "https://${API_DOMAIN}/v1/maps?limit=5"

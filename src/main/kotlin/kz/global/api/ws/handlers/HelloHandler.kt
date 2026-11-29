@@ -1,6 +1,7 @@
 package kz.global.api.ws.handlers
 
 import io.ktor.websocket.*
+import kotlinx.coroutines.sync.withLock
 import kz.global.api.db.tables.PluginVersionsTable
 import kz.global.api.domain.broadcast.BroadcastService
 import kz.global.api.events.AuditLogger
@@ -59,11 +60,16 @@ class HelloHandler(
         }
 
         session.pluginVersionId = pluginVersion[PluginVersionsTable.id]
-        session.currentMap = payload.mapName
         log.info("Server {} hello: plugin={} map={}", session.serverId, payload.pluginVersion, payload.mapName)
 
-        val mapInfo = broadcastService.getMapInfo(payload.mapName)
-        session.sendJson(MsgType.HELLO_ACK, envelope.msgId, HelloAckPayload(mapInfo = mapInfo))
+        session.mapSync.withLock {
+            val map = MapChangePayload(payload.mapName, payload.bsp, payload.mapLoad)
+            session.mapAnnouncement = map
+            session.currentMap = map.mapName
+            val approval = broadcastService.approval(map)
+            val mapInfo = if (approval.generation != null) broadcastService.getMapInfo(map.mapName, map.bsp)?.copy(mapLoad = map.mapLoad) else null
+            session.sendJson(MsgType.HELLO_ACK, envelope.msgId, HelloAckPayload(mapInfo = mapInfo, approval = approval))
+        }
 
         auditLogger.log("SERVER_CONNECTED", session.serverId,
             "plugin_version" to payload.pluginVersion,

@@ -1,5 +1,9 @@
 package kz.global.api.domain.records
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
+import kz.global.api.support.approvedRecordPayload
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import kz.global.api.db.tables.*
@@ -67,11 +71,14 @@ class RecordServiceWrRatioTest {
             val wrId = uuidV7()
             val sid = serverId
             val pvid = pluginVersionId
+            approveTestMap("kz_ratio")
             MapRecordsTable.insert {
                 it[id] = wrId
                 it[MapRecordsTable.serverId] = sid
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_ratio"
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[timeMs] = 100_000L
                 it[checkpoints] = 0
                 it[gochecks] = 0
@@ -88,7 +95,7 @@ class RecordServiceWrRatioTest {
 
     @Test
     fun `submit rejects run that improves WR by more than configured ratio`() = runTest {
-        val payload = AddRecordPayload("STEAM_0:0:2", "kz_ratio", 40_000L, "uid-too-fast", 0, 0)
+        val payload = approvedRecordPayload("STEAM_0:0:2", "kz_ratio", 40_000L, "uid-too-fast", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)
 

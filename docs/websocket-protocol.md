@@ -45,6 +45,7 @@ Binary frames are used exclusively for **replay chunk uploads** (see below).
 | `7` | `WANT_PLAYER_RECORDS` | Request a player's personal records on a map |
 | `8` | `ADD_RECORD` | Submit a completed run |
 | `9` | `GET_REPLAY` | Request presigned URL for the current map's WR replay |
+| `10` | `CHECK_MAP_APPROVAL` | Check whether queued work for a BSP may be sent |
 
 ### Outbound (API → plugin)
 
@@ -57,6 +58,7 @@ Binary frames are used exclusively for **replay chunk uploads** (see below).
 | `105` | `RECORD_ACK` | Confirmation of a submitted run |
 | `106` | `FILE_ACK` | Confirmation of a replay upload |
 | `108` | `GET_REPLAY_ACK` | Presigned HTTPS URL for the WR replay |
+| `110` | `MAP_APPROVAL` | BSP approval decision or invalidation |
 | `109` | `DEL_RECORD_NOTIFY` | Admin invalidated a record; delete local replay (`msg_id` is `0`) |
 | `199` | `ERROR` | Error response |
 
@@ -87,9 +89,19 @@ Binary frames are used exclusively for **replay chunk uploads** (see below).
 }
 ```
 
-`map_info` is included whenever the map exists in the API database (see `MAP_INFO` below). WR-related fields may be `null` if no world record exists yet for that category.
+`map_info` is included when the announced BSP is approved (see `MAP_INFO` below). WR-related fields may be `null` if no world record exists yet for that category.
 
 ---
+
+### BSP approval
+
+`HELLO` and `MAP_CHANGE` carry a `bsp` object with `sha256` and unsigned integer `crc32`, plus a string `map_load` identifying the server's current map load. The server may omit `bsp` while hashing or if it cannot read the file. Presence and ban checks continue for all maps.
+
+`HELLO_ACK.data.approval` and `MAP_APPROVAL` (110) echo `map_name`, the reported `bsp`, and `map_load` when supplied. A non-null `generation` grants approval. Current-map `MAP_INFO` also echoes the BSP and map load. When a WR exists, `preferred_replay_uid` identifies the exact cached replay eligible for the global bot.
+
+`CHECK_MAP_APPROVAL` (10) carries `map_name` and `bsp` for queued work, including earlier maps. The response echoes the request ID. Approval changes push a current-map decision or a map-name-only message that invalidates previous queue decisions for that name.
+
+`ADD_RECORD` carries `bsp` and `approval_generation`. An obsolete approval returns `ERROR` with `code: "map_approval_obsolete"` and `retryable: false`. On a `FILE_ACK` with `status: true` and `playable: false`, the same code tells the module to preserve its local replay while retiring the upload. Replay validation compares the KRP header CRC32 to the approved BSP.
 
 ### `MAP_CHANGE` (2)
 
@@ -296,7 +308,7 @@ When a world record changes, the API pushes **`MAP_INFO` (`msg_type` 102)** with
 ```
 
 - `url` — HTTPS presigned GET URL, valid for **1 hour**.
-- Plugin downloads via HTTPS only, validates zstd magic, saves to `kz_global/replays/{map_name}/{local_uid}_{record_id}.krpz`.
+- Plugin downloads via HTTPS only, validates zstd magic, saves to `kz_global/replays/{map_name}/.global/{sha256}/{local_uid}_{record_id}.krpz`.
 
 ### `DEL_RECORD_NOTIFY` (109)
 

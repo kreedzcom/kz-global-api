@@ -1,5 +1,7 @@
 package kz.global.api.ws
 
+import kz.global.api.domain.maps.BspIdentity
+import kz.global.api.domain.maps.MapApproval
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -18,6 +20,7 @@ object MsgType {
     const val WANT_PLAYER_RECORDS = 7
     const val ADD_RECORD = 8
     const val GET_REPLAY = 9
+    const val CHECK_MAP_APPROVAL = 10
 
     // Outbound (API → plugin)
     const val HELLO_ACK = 101
@@ -29,6 +32,7 @@ object MsgType {
     const val WR_BROADCAST = 107
     const val GET_REPLAY_ACK = 108
     const val DEL_RECORD_NOTIFY = 109
+    const val MAP_APPROVAL = 110
     const val ERROR = 199
 }
 
@@ -48,11 +52,15 @@ data class HelloPayload(
     @SerialName("plugin_version") val pluginVersion: String,
     @SerialName("plugin_checksum") val pluginChecksum: String,
     @SerialName("map_name") val mapName: String,
+    val bsp: BspIdentity? = null,
+    @SerialName("map_load") val mapLoad: String? = null,
 )
 
 @Serializable
 data class MapChangePayload(
     @SerialName("map_name") val mapName: String,
+    val bsp: BspIdentity? = null,
+    @SerialName("map_load") val mapLoad: String? = null,
 )
 
 @Serializable
@@ -101,6 +109,8 @@ data class AddRecordPayload(
     val checkpoints: Int,
     /** Go-check count; `0` = pro run only; `> 0` = nub run only. */
     val gochecks: Int,
+    val bsp: BspIdentity? = null,
+    @SerialName("approval_generation") val approvalGeneration: String? = null,
 )
 
 // ─── Outbound payloads ───────────────────────────────────────────────────────
@@ -109,6 +119,7 @@ data class AddRecordPayload(
 data class HelloAckPayload(
     @SerialName("heartbeat_interval") val heartbeatInterval: Int = 30,
     @SerialName("map_info") val mapInfo: MapInfoPayload? = null,
+    val approval: MapApproval? = null,
 )
 
 @Serializable
@@ -118,9 +129,12 @@ data class MapInfoPayload(
     @SerialName("wr_nub_time_ms") val wrNubTimeMs: Long? = null,
     @SerialName("wr_pro_steamid") val wrProSteamid: String? = null,
     @SerialName("wr_pro_time_ms") val wrProTimeMs: Long? = null,
+    @SerialName("preferred_replay_uid") val preferredReplayUid: String? = null,
     val type: Int? = null,
     val length: Int? = null,
     val difficulty: Int? = null,
+    val bsp: BspIdentity? = null,
+    @SerialName("map_load") val mapLoad: String? = null,
 )
 
 @Serializable
@@ -135,6 +149,7 @@ data class FileAckPayload(
     @SerialName("local_uid") val localUid: String,
     val status: Boolean,
     val playable: Boolean? = null,
+    val code: String? = null,
 )
 
 @Serializable
@@ -176,7 +191,7 @@ data class PlayerRecordsPayload(
 )
 
 @Serializable
-data class ErrorPayload(val message: String, val retryable: Boolean? = null)
+data class ErrorPayload(val message: String, val retryable: Boolean? = null, val code: String? = null)
 
 @Serializable
 data class GetReplayAckPayload(

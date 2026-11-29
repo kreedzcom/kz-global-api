@@ -4,6 +4,7 @@ import kz.global.api.auth.lockActiveGameServer
 import kz.global.api.config.SecurityConfig
 import kz.global.api.db.tables.*
 import kz.global.api.domain.players.PlayerBanService
+import kz.global.api.domain.maps.MapWhitelist
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEvent
 import kz.global.api.events.KzEventBus
@@ -27,6 +28,7 @@ import kotlin.uuid.Uuid
 
 sealed class RecordResult {
     data object ServerInactive : RecordResult()
+    data object MapApprovalObsolete : RecordResult()
     data class Accepted(val recordId: Uuid, val isPb: Boolean) : RecordResult()
     data class Duplicate(val recordId: Uuid) : RecordResult()
     data class Rejected(val reason: String) : RecordResult()
@@ -60,35 +62,14 @@ class RecordService(
         pluginVersionId: Int,
         payload: AddRecordPayload,
     ): RecordResult {
-        withContext(ioDispatcher) {
-            suspendTransaction { findDuplicate(serverId, payload) }
-        }?.let { return it }
-
         if (playerBanService.isBanned(payload.steamid)) {
             metrics.recordRejected(RecordRejectReason.BANNED)
             return RecordResult.Rejected("Player is banned")
         }
 
-        val wrRejection = checkWrImprovementRatio(payload)
-        if (wrRejection != null) {
-            metrics.recordRejected(RecordRejectReason.WR_RATIO)
-            return RecordResult.Rejected(wrRejection)
-        }
-
-        val txResult = persistRecord(serverId, pluginVersionId, payload)
-
-        if (txResult is RecordResult.Accepted) {
-            return txResult
-        }
-        if (txResult is RecordResult.Rejected) {
-            metrics.recordRejected(RecordRejectReason.BELOW_MIN_TIME)
-            return txResult
-        }
-        if (txResult is RecordResult.Duplicate) {
-            metrics.recordRejected(RecordRejectReason.DUPLICATE)
-            return txResult
-        }
-        return txResult as RecordResult
+        val result = persistRecord(serverId, pluginVersionId, payload)
+        if (result is RecordResult.Duplicate) metrics.recordRejected(RecordRejectReason.DUPLICATE)
+        return result
     }
 
     suspend fun finalizePendingLeaderboard(recordId: Uuid, stagedReplayKey: String): Boolean = withContext(ioDispatcher) {
@@ -101,7 +82,7 @@ class RecordService(
                 .singleOrNull()
                 ?: return@suspendTransaction null
 
-            if (row[MapRecordsTable.flagged]) return@suspendTransaction null
+            if (!MapWhitelist.acceptsReplay(row) || row[MapRecordsTable.flagged]) return@suspendTransaction null
             if (!row[MapRecordsTable.leaderboardPending]) return@suspendTransaction null
             if (row[MapRecordsTable.replayR2Key] != null) return@suspendTransaction null
 
@@ -145,7 +126,7 @@ class RecordService(
 
             // Upload outcomes compete only while this record is awaiting its first replay.
             if (stagedReplayKey != null) {
-                if (row[MapRecordsTable.replayR2Key] != null ||
+                if (!MapWhitelist.acceptsReplay(row) || row[MapRecordsTable.replayR2Key] != null ||
                     (!row[MapRecordsTable.leaderboardPending] && !row[MapRecordsTable.flagged])
                 ) return@suspendTransaction FlagOutcome.Missing
 
@@ -201,29 +182,21 @@ class RecordService(
         }
     }
 
-    private suspend fun checkWrImprovementRatio(payload: AddRecordPayload): String? {
+    private fun checkWrImprovementRatio(payload: AddRecordPayload): String? {
         val ratio = security.maxWrImprovementRatio ?: return null
         if (ratio <= 0.0 || ratio >= 1.0) return null
 
         val category = if (payload.gochecks == 0) "pro" else "nub"
-        val existingWrTime = withContext(ioDispatcher) {
-            suspendTransaction {
-                val wr = WorldRecordsTable
-                    .selectAll()
-                    .where {
-                        (WorldRecordsTable.mapName eq payload.mapName) and
-                            (WorldRecordsTable.category eq category)
-                    }
-                    .singleOrNull()
-                    ?: return@suspendTransaction null
-
-                MapRecordsTable
-                    .selectAll()
-                    .where { MapRecordsTable.id eq wr[WorldRecordsTable.recordId] }
-                    .singleOrNull()
-                    ?.get(MapRecordsTable.timeMs)
+        val wr = WorldRecordsTable
+            .select(WorldRecordsTable.recordId)
+            .where {
+                (WorldRecordsTable.mapName eq payload.mapName) and (WorldRecordsTable.category eq category)
             }
-        } ?: return null
+            .singleOrNull() ?: return null
+        val existingWrTime = MapRecordsTable
+            .select(MapRecordsTable.timeMs)
+            .where { MapRecordsTable.id eq wr[WorldRecordsTable.recordId] }
+            .singleOrNull()?.get(MapRecordsTable.timeMs) ?: return null
 
         val minAllowed = (existingWrTime * (1.0 - ratio)).toLong()
         if (payload.timeMs < minAllowed) {
@@ -242,7 +215,8 @@ class RecordService(
             existing[MapRecordsTable.mapName] == payload.mapName &&
             existing[MapRecordsTable.timeMs] == payload.timeMs &&
             existing[MapRecordsTable.checkpoints] == payload.checkpoints &&
-            existing[MapRecordsTable.gochecks] == payload.gochecks
+            existing[MapRecordsTable.gochecks] == payload.gochecks &&
+            existing[MapRecordsTable.approvalGeneration] == payload.approvalGeneration
         ) {
             RecordResult.Duplicate(existing[MapRecordsTable.id])
         } else {
@@ -254,25 +228,30 @@ class RecordService(
         serverId: Int,
         pluginVersionId: Int,
         payload: AddRecordPayload,
-    ): Any = withContext(ioDispatcher) {
+    ): RecordResult = withContext(ioDispatcher) {
         val sample = Timer.start()
         try {
             suspendTransaction {
                 if (!lockActiveGameServer(serverId)) return@suspendTransaction RecordResult.ServerInactive
+                if (!MapWhitelist.lockMap(payload.mapName)) return@suspendTransaction RecordResult.MapApprovalObsolete
+                val generation = MapWhitelist.generation(payload.mapName, payload.bsp)
+                if (generation == null || generation != payload.approvalGeneration) {
+                    return@suspendTransaction RecordResult.MapApprovalObsolete
+                }
                 findDuplicate(serverId, payload)?.let { return@suspendTransaction it }
+                checkWrImprovementRatio(payload)?.let {
+                    metrics.recordRejected(RecordRejectReason.WR_RATIO)
+                    return@suspendTransaction RecordResult.Rejected(it)
+                }
 
-                val minTime = MapMinimumTimesTable
-                    .selectAll()
-                    .where { MapMinimumTimesTable.mapName eq payload.mapName }
-                    .singleOrNull()
-                    ?.get(MapMinimumTimesTable.minTimeMs)
+                val sha = checkNotNull(payload.bsp).sha256
+                val minTime = MapWhitelist.revision(payload.mapName, sha)?.get(MapRevisionsTable.minTimeMs)
 
                 if (minTime != null && payload.timeMs < minTime) {
+                    metrics.recordRejected(RecordRejectReason.BELOW_MIN_TIME)
                     log.warn("Rejected: {}ms below minimum {}ms for map {}", payload.timeMs, minTime, payload.mapName)
                     return@suspendTransaction RecordResult.Rejected("Time below map minimum")
                 }
-
-                MapsTable.insertIgnore { it[name] = payload.mapName }
 
                 val now = Clock.System.now()
                 PlayersTable.insertIgnore {
@@ -288,6 +267,8 @@ class RecordService(
                     it[MapRecordsTable.serverId] = serverId
                     it[playerSteamid] = payload.steamid
                     it[mapName] = payload.mapName
+                    it[bspSha256] = sha
+                    it[approvalGeneration] = generation
                     it[timeMs] = payload.timeMs
                     it[checkpoints] = payload.checkpoints
                     it[gochecks] = payload.gochecks
@@ -311,7 +292,12 @@ class RecordService(
         } catch (e: Exception) {
             sample.stop(metrics.recordPersistLatency)
             if (!isUniqueConstraintViolation(e)) throw e
-            suspendTransaction { findDuplicate(serverId, payload) } ?: throw e
+            suspendTransaction {
+                if (!lockActiveGameServer(serverId)) return@suspendTransaction RecordResult.ServerInactive
+                val generation = if (MapWhitelist.lockMap(payload.mapName)) MapWhitelist.generation(payload.mapName, payload.bsp) else null
+                if (generation == null || generation != payload.approvalGeneration) return@suspendTransaction RecordResult.MapApprovalObsolete
+                findDuplicate(serverId, payload)
+            } ?: throw e
         }
     }
 

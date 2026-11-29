@@ -8,6 +8,7 @@ data class ReplayIdentity(
     val mapName: String,
     val checkpoints: Int,
     val gochecks: Int,
+    val mapCrc32: Long? = null,
 )
 
 sealed class KrpValidation {
@@ -25,6 +26,7 @@ object KrpRejectReason {
     const val SECTIONS = "Replay sections are corrupt"
     const val STEAM_ID = "Replay SteamID does not match"
     const val MAP = "Replay map does not match"
+    const val MAP_CHECKSUM = "Replay BSP checksum does not match"
     const val CHECKPOINTS = "Replay checkpoints do not match"
     const val GOCHECKS = "Replay gochecks do not match"
 }
@@ -51,6 +53,7 @@ object KrpReplayValidator {
     private const val STEAM_ID_LENGTH = 35
     private const val MAP_NAME_OFFSET = 83
     private const val MAP_NAME_LENGTH = 64
+    private const val MAP_CRC32_OFFSET = 147
     private const val CHECKPOINTS_OFFSET = 151
     private const val TELEPORTS_OFFSET = 155
     private const val SIZE_TYPES_OFFSET = 173
@@ -161,6 +164,9 @@ object KrpReplayValidator {
     }
 
     private fun matchHeader(body: ByteArray, identity: ReplayIdentity): KrpValidation {
+        if (identity.mapCrc32 != null && readUIntLE(body, MAP_CRC32_OFFSET) != identity.mapCrc32) {
+            return KrpValidation.Rejected(KrpRejectReason.MAP_CHECKSUM)
+        }
         val steamId = cString(body, STEAM_ID_OFFSET, STEAM_ID_LENGTH)
         if (steamId != identity.steamId) {
             return KrpValidation.Rejected(KrpRejectReason.STEAM_ID)

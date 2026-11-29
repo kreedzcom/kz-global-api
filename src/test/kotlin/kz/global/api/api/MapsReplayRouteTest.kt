@@ -1,5 +1,8 @@
 package kz.global.api.api
 
+import kz.global.api.support.approveTestMap
+import kz.global.api.support.TEST_BSP
+import kz.global.api.support.TEST_GENERATION
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -102,11 +105,14 @@ class MapsReplayRouteTest {
         val sid = steamid
         transaction {
             MapsTable.insertIgnore { it[name] = map }
+            approveTestMap(map)
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = id
                 it[MapRecordsTable.serverId] = srvId
                 it[playerSteamid] = sid
                 it[mapName] = map
+                it[bspSha256] = TEST_BSP.sha256
+                it[approvalGeneration] = TEST_GENERATION
                 it[timeMs] = 30_000L
                 it[checkpoints] = 0
                 it[gochecks] = 0
