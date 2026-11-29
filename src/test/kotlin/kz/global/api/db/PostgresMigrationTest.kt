@@ -1,0 +1,77 @@
+package kz.global.api.db
+
+import kz.global.api.db.tables.MapRecordsTable
+import kz.global.api.db.tables.WorldRecordsTable
+import org.flywaydb.core.Flyway
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.Tag
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+
+@Tag("postgres")
+class PostgresMigrationTest {
+
+    @Test
+    fun `upgrade from the original V2 keeps records and allows the same uid on another server`() {
+        val url = checkNotNull(System.getenv("KZ_TEST_POSTGRES_URL"))
+        val user = checkNotNull(System.getenv("KZ_TEST_POSTGRES_USER"))
+        val password = checkNotNull(System.getenv("KZ_TEST_POSTGRES_PASSWORD"))
+        val schema = "upgrade_${Uuid.random().toHexString()}"
+        val schemaUrl = url + (if ('?' in url) "&" else "?") + "currentSchema=$schema"
+        val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
+        val flyway = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+            .cleanDisabled(false).load()
+        val recordId = Uuid.random()
+        val replayKey = "replays/$recordId.krpz"
+        try {
+            val previousRelease = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+                .target("5").load()
+            previousRelease.migrate()
+            val v2 = previousRelease.info().applied().single { it.version?.version == "2" }
+            assertEquals(1123810387, v2.checksum)
+            transaction(database) {
+                exec("""
+                    INSERT INTO game_server (id, name, access_key)
+                    VALUES (1, 'first', decode('01', 'hex')), (2, 'second', decode('02', 'hex'))
+                """.trimIndent())
+                exec("""
+                    INSERT INTO plugin_version (id, semver, checksum_linux, checksum_windows)
+                    VALUES (1, '1.0.0', decode('01', 'hex'), decode('01', 'hex'))
+                """.trimIndent())
+                exec("INSERT INTO player (steamid, last_nickname) VALUES ('STEAM_0:0:11', 'Player')")
+                exec("INSERT INTO map (name) VALUES ('kz_upgrade')")
+                exec("""
+                    INSERT INTO map_record
+                        (id, server_id, player_steamid, map_name, time_ms, checkpoints, gochecks, local_uid, replay_r2_key, plugin_version_id)
+                    VALUES (?, 1, 'STEAM_0:0:11', 'kz_upgrade', 20000, 0, 0, 'shared', ?, 1)
+                """.trimIndent(), listOf(MapRecordsTable.id.columnType to recordId, MapRecordsTable.replayR2Key.columnType to replayKey))
+                exec(
+                    "INSERT INTO world_record (map_name, category, record_id) VALUES ('kz_upgrade', 'pro', ?)",
+                    listOf(WorldRecordsTable.recordId.columnType to recordId),
+                )
+            }
+
+            flyway.migrate()
+            transaction(database) {
+                exec("""
+                    INSERT INTO map_record
+                        (id, server_id, player_steamid, map_name, time_ms, checkpoints, gochecks, local_uid, plugin_version_id)
+                    VALUES (?, 2, 'STEAM_0:0:11', 'kz_upgrade', 25000, 0, 0, 'shared', 1)
+                """.trimIndent(), listOf(MapRecordsTable.id.columnType to Uuid.random()))
+            }
+
+            transaction(database) {
+                val records = MapRecordsTable.selectAll().where { MapRecordsTable.localUid eq "shared" }.toList()
+                assertEquals(setOf(1, 2), records.map { it[MapRecordsTable.serverId] }.toSet())
+                assertEquals(replayKey, records.single { it[MapRecordsTable.id] == recordId }[MapRecordsTable.replayR2Key])
+                assertEquals(recordId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+            }
+        } finally {
+            flyway.clean()
+        }
+    }
+}
