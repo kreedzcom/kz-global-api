@@ -8,9 +8,13 @@ import kz.global.api.db.tables.*
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import kotlin.uuid.Uuid
 
 @Serializable
 data class RankedMap(val name: String)
+
+@Serializable
+data class RankedPlayer(val steamid: String, val nickname: String)
 
 @Serializable
 data class RankedRun(
@@ -22,6 +26,15 @@ data class RankedRun(
     @SerialName("time_ms") val timeMs: Long,
     val checkpoints: Int,
     val gochecks: Int,
+    @SerialName("has_replay") val hasReplay: Boolean,
+)
+
+@Serializable
+data class RankedOverview(
+    @SerialName("ranked_maps") val rankedMaps: Long,
+    @SerialName("ranked_players") val rankedPlayers: Long,
+    @SerialName("world_records") val worldRecords: Long,
+    @SerialName("world_record_replays") val worldRecordReplays: Long,
 )
 
 class PublicRankings {
@@ -41,16 +54,29 @@ class PublicRankings {
         .select(wr.mapName)
         .where { runs.leaderboardEligible() }
 
+    suspend fun overview(): RankedOverview = read {
+        val mapCount = wr.mapName.countDistinct()
+        val recordCount = wr.recordId.count()
+        val replayCount = runs.replayR2Key.count()
+        val totals = (wr innerJoin runs).select(mapCount, recordCount, replayCount)
+            .where { runs.leaderboardEligible() }.single()
+        RankedOverview(totals[mapCount], rankedPlayers().count(), totals[recordCount], totals[replayCount])
+    }
+
     suspend fun maps(after: String?, count: Int): List<RankedMap> = read {
         eligibleWorldRecords().withDistinct()
             .apply { if (after != null) andWhere { wr.mapName greater after } }
             .orderBy(wr.mapName).limit(count).map { RankedMap(it[wr.mapName]) }
     }
 
-    suspend fun worldRecords(category: String?, after: List<String>, count: Int): List<RankedRun> = read {
+    suspend fun worldRecords(
+        map: String?, category: String?, after: List<String>, count: Int, replaysOnly: Boolean = false,
+    ): List<RankedRun> = read {
         (wr innerJoin runs innerJoin players).select(runFields() + wr.category)
             .where { runs.leaderboardEligible() }
             .apply {
+                if (map != null) andWhere { wr.mapName eq map }
+                if (replaysOnly) andWhere { runs.replayR2Key.isNotNull() }
                 if (category != null) andWhere { wr.category eq category }
                 if (after.isNotEmpty()) andWhere {
                     (wr.mapName greater after[0]) or ((wr.mapName eq after[0]) and (wr.category greater after[1]))
@@ -82,11 +108,65 @@ class PublicRankings {
             .singleOrNull()?.get(runs.replayR2Key)
     }
 
+    suspend fun players(after: String?, count: Int): List<RankedPlayer> = read {
+        rankedPlayers().apply { if (after != null) andWhere { players.steamid greater after } }
+            .orderBy(players.steamid).limit(count)
+            .map { RankedPlayer(it[players.steamid], it[players.lastNickname]) }
+    }
+
+    private fun rankedPlayers() = players.select(players.steamid, players.lastNickname)
+        .where {
+            hasBestForPlayer(BestProRecordsTable.recordId, BestProRecordsTable.playerSteamid) or
+                hasBestForPlayer(BestNubRecordsTable.recordId, BestNubRecordsTable.playerSteamid)
+        }
+
+    private fun hasBestForPlayer(recordId: Column<Uuid>, steamid: Column<String>) = exists(
+        (recordId.table innerJoin runs).select(recordId)
+            .where { (steamid eq players.steamid) and runs.leaderboardEligible() },
+    )
+
+    suspend fun personalBests(steamid: String, category: String?, after: List<String>, count: Int): List<RankedRun> = read {
+        val categoryOrder = case().When(runs.gochecks eq 0, intLiteral(0)).Else(intLiteral(1))
+        (runs innerJoin players).select(runFields())
+            .where {
+                (runs.playerSteamid eq steamid) and runs.leaderboardEligible() and (
+                    exists(BestProRecordsTable.select(BestProRecordsTable.recordId)
+                        .where { BestProRecordsTable.recordId eq runs.id }) or
+                    exists(BestNubRecordsTable.select(BestNubRecordsTable.recordId)
+                        .where { BestNubRecordsTable.recordId eq runs.id })
+                    )
+            }
+            .apply {
+                if (category != null) andWhere { categoryOrder eq if (category == "pro") 0 else 1 }
+                if (after.isNotEmpty()) andWhere {
+                    (runs.mapName greater after[0]) or
+                        ((runs.mapName eq after[0]) and (categoryOrder greater if (after[1] == "pro") 0 else 1))
+                }
+            }
+            .orderBy(runs.mapName to SortOrder.ASC, categoryOrder to SortOrder.ASC)
+            .limit(count).map { run(it, categoryOf(it)) }
+    }
+
+    suspend fun record(id: Uuid): RankedRun? = read {
+        (runs innerJoin players).select(runFields())
+            .where { (runs.id eq id) and runs.leaderboardEligible() }
+            .singleOrNull()?.let { run(it, categoryOf(it)) }
+    }
+
+    suspend fun replayKey(id: Uuid): String? = read {
+        runs.select(runs.replayR2Key)
+            .where { (runs.id eq id) and runs.leaderboardEligible() }
+            .singleOrNull()?.get(runs.replayR2Key)
+    }
+
+    private fun categoryOf(row: ResultRow) = if (row[runs.gochecks] == 0) "pro" else "nub"
+
     private fun runFields() = listOf(runs.id, runs.mapName, runs.playerSteamid, players.lastNickname,
-        runs.timeMs, runs.checkpoints, runs.gochecks)
+        runs.timeMs, runs.checkpoints, runs.gochecks, runs.replayR2Key)
 
     private fun run(row: ResultRow, category: String) = RankedRun(
         row[runs.id].toString(), row[runs.mapName], category, row[runs.playerSteamid],
         row[players.lastNickname], row[runs.timeMs], row[runs.checkpoints], row[runs.gochecks],
+        row[runs.replayR2Key] != null,
     )
 }

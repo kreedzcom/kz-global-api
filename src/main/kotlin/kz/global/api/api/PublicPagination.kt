@@ -6,39 +6,64 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kz.global.api.security.WsPayloadValidator
 import java.util.Base64
+import kotlin.uuid.Uuid
 
-internal enum class PublicResource { MAPS, WORLD_RECORDS, LEADERBOARD, REPLAY }
+internal enum class PublicResource {
+    MAPS, WORLD_RECORDS, LEADERBOARD, REPLAY, PLAYERS, PERSONAL_BESTS, RECORD, RECORD_REPLAY, OVERVIEW;
+
+    val isReplay get() = this == REPLAY || this == RECORD_REPLAY
+}
 
 internal class InvalidPublicQuery(message: String) : RuntimeException(message)
 
 internal data class PublicQuery(
     val resource: PublicResource,
-    val map: String?,
+    val subject: String?,
     val category: String?,
     val limit: Int,
     val after: List<String>,
+    val replaysOnly: Boolean = false,
 ) {
-    private val scope get() = listOf(resource.name, map.orEmpty(), category.orEmpty())
+    private val scope get() = buildList {
+        add(resource.name)
+        add(subject.orEmpty())
+        add(category.orEmpty())
+        if (replaysOnly) add("has_replay")
+    }
 
     fun cursor(keys: List<String>): String = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(Json.encodeToString(scope + keys).toByteArray(Charsets.UTF_8))
 
     companion object {
-        fun parse(resource: PublicResource, map: String?, parameters: Parameters): PublicQuery {
-            if (map != null && WsPayloadValidator.validateMapName(map) != null) invalid("Invalid map name")
+        fun parse(resource: PublicResource, pathSubject: String?, parameters: Parameters): PublicQuery {
+            val subject = if (resource == PublicResource.WORLD_RECORDS) parameters["map"] else pathSubject
+            when (resource) {
+                PublicResource.LEADERBOARD, PublicResource.REPLAY, PublicResource.WORLD_RECORDS ->
+                    if (subject != null && WsPayloadValidator.validateMapName(subject) != null) invalid("Invalid map name")
+                PublicResource.PERSONAL_BESTS ->
+                    if (subject == null || WsPayloadValidator.validateSteamId(subject) != null) invalid("Invalid SteamID")
+                PublicResource.RECORD, PublicResource.RECORD_REPLAY ->
+                    if (subject == null || runCatching { Uuid.parse(subject) }.isFailure) invalid("Invalid record ID")
+                else -> Unit
+            }
             val allowed = when (resource) {
-                PublicResource.MAPS -> setOf("limit", "cursor")
+                PublicResource.MAPS, PublicResource.PLAYERS -> setOf("limit", "cursor")
+                PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay")
+                PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
                 PublicResource.REPLAY -> setOf("category")
                 else -> setOf("limit", "cursor", "category")
             }
             if (parameters.entries().any { it.key !in allowed || it.value.size != 1 }) {
                 invalid("Unknown or repeated query parameter")
             }
-            val category = parameters["category"] ?: if (map != null) "pro" else null
+            val category = parameters["category"] ?: if (resource == PublicResource.LEADERBOARD || resource == PublicResource.REPLAY) "pro" else null
             if (category != null && category !in setOf("pro", "nub")) invalid("category must be pro or nub")
             val limit = parameters["limit"]?.let { it.toIntOrNull() ?: invalid("Invalid limit") } ?: 25
             if (limit !in 1..100) invalid("limit must be between 1 and 100")
-            val query = PublicQuery(resource, map, category, limit, emptyList())
+            val replaysOnly = parameters["has_replay"]?.let {
+                it.toBooleanStrictOrNull() ?: invalid("has_replay must be true or false")
+            } ?: false
+            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly)
             val token = parameters["cursor"] ?: return query
             if (token.length !in 1..2048) invalid("Invalid cursor")
             val parts = try {
@@ -46,16 +71,17 @@ internal data class PublicQuery(
             } catch (_: IllegalArgumentException) {
                 invalid("Invalid cursor")
             }
-            val keys = parts.drop(3)
+            val keys = parts.drop(query.scope.size)
             val valid = when (resource) {
                 PublicResource.MAPS -> keys.size == 1 && WsPayloadValidator.validateMapName(keys[0]) == null
-                PublicResource.WORLD_RECORDS -> keys.size == 2 && WsPayloadValidator.validateMapName(keys[0]) == null &&
+                PublicResource.PLAYERS -> keys.size == 1 && keys[0].length in 1..32
+                PublicResource.WORLD_RECORDS, PublicResource.PERSONAL_BESTS -> keys.size == 2 && WsPayloadValidator.validateMapName(keys[0]) == null &&
                     keys[1] in setOf("pro", "nub") && (category == null || category == keys[1])
                 PublicResource.LEADERBOARD -> keys.size == 2 && keys[0].toLongOrNull() != null &&
                     keys[1].length in 1..32
-                PublicResource.REPLAY -> false
+                PublicResource.REPLAY, PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> false
             }
-            if (!valid || parts.take(3) != query.scope) invalid("Invalid cursor")
+            if (!valid || parts.take(query.scope.size) != query.scope) invalid("Invalid cursor")
             return query.copy(after = keys)
         }
 

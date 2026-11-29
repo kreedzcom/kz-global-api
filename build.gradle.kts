@@ -25,7 +25,13 @@ repositories {
     mavenCentral()
 }
 
+val swaggerUiAssets by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
+    swaggerUiAssets(libs.swagger.ui)
     runtimeOnly(libs.janino)
 
     implementation(libs.bundles.ktor.server)
@@ -53,6 +59,14 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.koin.test)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+tasks.processResources {
+    from(swaggerUiAssets.elements.map { archives -> zipTree(archives.single().asFile) }) {
+        include("**/swagger-ui.css", "**/swagger-ui-bundle.js", "**/swagger-ui-bundle.js.LICENSE.txt")
+        eachFile { path = "public-docs/$name" }
+        includeEmptyDirs = false
+    }
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {

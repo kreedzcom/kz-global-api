@@ -201,6 +201,12 @@
         "operationId": "getWorldRecords",
         "parameters": [
           {
+            "$ref": "#/components/parameters/hasReplay"
+          },
+          {
+            "$ref": "#/components/parameters/exactMap"
+          },
+          {
             "$ref": "#/components/parameters/category"
           },
           {
@@ -288,6 +294,12 @@
         "summary": "List current world records by map and category",
         "operationId": "headWorldRecords",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/hasReplay"
+          },
+          {
+            "$ref": "#/components/parameters/exactMap"
+          },
           {
             "$ref": "#/components/parameters/category"
           },
@@ -662,6 +674,701 @@
           }
         }
       }
+    },
+    "/v1/players": {
+      "get": {
+        "summary": "List players with an eligible personal best",
+        "operationId": "getPlayers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "List players with an eligible personal best",
+        "operationId": "headPlayers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsPlayers",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/players/{steamid}/personal-bests": {
+      "get": {
+        "summary": "List a player's best runs by map, pro before nub",
+        "operationId": "getPersonalBests",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/steamid"
+          },
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "List a player's best runs by map, pro before nub",
+        "operationId": "headPersonalBests",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/steamid"
+          },
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsPersonalBests",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/steamid"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/records/{id}/replay": {
+      "get": {
+        "summary": "Download the selected eligible run's retained replay",
+        "operationId": "getRecordReplay",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "307": {
+            "description": "Follow Location with GET for the compressed KRP bytes. The URL expires in five minutes.",
+            "headers": {
+              "Location": {
+                "description": "Signed R2 download URL.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsRecordReplay",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/records/{id}": {
+      "get": {
+        "summary": "Read a ranked run by ID",
+        "operationId": "getRecord",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "200": {
+            "description": "The requested ranked run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsRecord",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "summary": "Read a ranked run by ID",
+        "operationId": "headRecord",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/Missing"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "200": {
+            "description": "The requested ranked run."
+          }
+        }
+      }
+    },
+    "/v1/overview": {
+      "get": {
+        "summary": "Get Global API rankings and replay totals",
+        "operationId": "getOverview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current aggregate counts.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public metrics can be cached for 300 seconds.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankedOverview"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public metrics can be cached for 300 seconds.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "head": {
+        "summary": "Get Global API rankings and replay totals",
+        "operationId": "headOverview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current aggregate counts.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public metrics can be cached for 300 seconds.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public metrics can be cached for 300 seconds.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Get supported overview methods",
+        "operationId": "optionsOverview",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -723,6 +1430,43 @@
         "schema": {
           "type": "string"
         }
+      },
+      "exactMap": {
+        "name": "map",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]+$",
+          "maxLength": 255
+        }
+      },
+      "steamid": {
+        "name": "steamid",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^STEAM_[0-5]:\\d+:\\d+$"
+        }
+      },
+      "id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "hasReplay": {
+        "name": "has_replay",
+        "in": "query",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "When true, return only world records with a retained replay."
       }
     },
     "responses": {
@@ -815,7 +1559,8 @@
           "nickname",
           "time_ms",
           "checkpoints",
-          "gochecks"
+          "gochecks",
+          "has_replay"
         ],
         "properties": {
           "id": {
@@ -847,6 +1592,10 @@
           },
           "gochecks": {
             "type": "integer"
+          },
+          "has_replay": {
+            "type": "boolean",
+            "description": "A retained replay was associated with the run when read."
           }
         }
       },
@@ -908,6 +1657,73 @@
           },
           "detail": {
             "type": "string"
+          }
+        }
+      },
+      "RankedPlayer": {
+        "type": "object",
+        "required": [
+          "steamid",
+          "nickname"
+        ],
+        "properties": {
+          "steamid": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          }
+        }
+      },
+      "PlayerPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedPlayer"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RankedOverview": {
+        "type": "object",
+        "required": [
+          "ranked_maps",
+          "ranked_players",
+          "world_records",
+          "world_record_replays"
+        ],
+        "properties": {
+          "ranked_maps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Ranked maps"
+          },
+          "ranked_players": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Players with an eligible personal best"
+          },
+          "world_records": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current pro and nub world records"
+          },
+          "world_record_replays": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current world records with a retained replay"
           }
         }
       }

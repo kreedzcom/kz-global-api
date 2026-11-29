@@ -7,8 +7,18 @@ import kz.global.api.support.mapApplicationConfigForTests
 import io.ktor.server.config.MapApplicationConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class AppConfigLoadTest {
+
+    @Test
+    fun `blank and example admin secrets fail at startup`() {
+        val invalidKeys = listOf("", "   ", "changeme", "ChangeMe")
+
+        val failures = invalidKeys.map { key -> assertFailsWith<IllegalArgumentException> { AdminConfig(key) } }
+
+        failures.forEach { assertEquals("Set ADMIN_BEARER_KEY to a dedicated secret", it.message) }
+    }
 
     @Test
     fun `loadAppConfig uses default maximumPoolSize when omitted`() = testApplication {

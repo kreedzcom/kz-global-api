@@ -19,7 +19,13 @@ data class R2Config(
 
 data class AdminConfig(
     val bearerKey: String,
-)
+) {
+    init {
+        require(bearerKey.isNotBlank() && !bearerKey.trim().equals("changeme", ignoreCase = true)) {
+            "Set ADMIN_BEARER_KEY to a dedicated secret"
+        }
+    }
+}
 
 data class AppConfig(
     val database: DatabaseConfig,

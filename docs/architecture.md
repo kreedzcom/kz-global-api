@@ -200,7 +200,7 @@ Two independent schemes coexist.
 
 ### Admin API
 
-- A single static bearer key is set via the `ADMIN_BEARER_KEY` environment variable.
+- Set `ADMIN_BEARER_KEY` to a dedicated random secret (generate one with `openssl rand -hex 32`). Startup rejects a blank value or the former example value `changeme`.
 - Ktor's bearer auth provider validates every request to `/admin/*` using constant-time token comparison.
 
 ---

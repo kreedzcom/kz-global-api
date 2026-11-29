@@ -28,7 +28,7 @@ Prometheus metrics: `GET /metrics` (requires `Authorization: Bearer <METRICS_BEA
 
 ## Security
 
-Anonymous clients can read ranked maps, current world records, per-map leaderboards and WR replays through the [public REST API](docs/public-api.md). The [OpenAPI contract](src/main/resources/openapi.json) is served at `/v1/openapi.json`.
+Browse the [public REST API](docs/public-api.md) in Swagger UI at `/v1/docs` on the API host. Clients can also fetch the [OpenAPI contract](src/main/resources/openapi.json) from `/v1/openapi.json`.
 
 Game servers authenticate with a per-server hex key on WebSocket upgrade; admins use `ADMIN_BEARER_KEY` on `/admin/*`. Optional controls include rate limits, replay size caps, player bans, per-server IP allowlists, and replay-required leaderboards — see [docs/architecture.md](docs/architecture.md#security) and `.env.example`.
 
