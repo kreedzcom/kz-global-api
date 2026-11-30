@@ -5,6 +5,7 @@ import kz.global.api.support.TestDatabase
 import kz.global.api.util.toHex
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -39,6 +40,25 @@ class GameServerAuthTest {
         val result = resolveGameServerToken(key.toHex(), "127.0.0.1")
 
         assertEquals(serverId, result)
+    }
+
+    @Test
+    fun `established peers follow allowlist updates`() = runTest {
+        val serverId = transaction {
+            GameServersTable.insert {
+                it[name] = "live-policy"
+                it[accessKey] = ByteArray(16)
+            }[GameServersTable.id]
+        }
+        val unrestricted = sessionAccess(serverId, "127.0.0.1")
+
+        transaction {
+            GameServersTable.update({ GameServersTable.id eq serverId }) { it[allowedIps] = "127.0.0.2" }
+        }
+
+        assertEquals(SessionAccess.ALLOWED, unrestricted)
+        assertEquals(SessionAccess.IP_DENIED, sessionAccess(serverId, "127.0.0.1"))
+        assertEquals(SessionAccess.ALLOWED, sessionAccess(serverId, "127.0.0.2"))
     }
 
     @Test

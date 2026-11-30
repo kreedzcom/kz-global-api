@@ -3,7 +3,9 @@ package kz.global.api.ws
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
-import kz.global.api.auth.isGameServerActive
+import kz.global.api.auth.SessionAccess
+import kz.global.api.auth.sessionAccess
+import kotlin.time.Duration
 import kz.global.api.auth.resolveGameServerToken
 import kz.global.api.metrics.KzMetrics
 import kz.global.api.security.WsRateLimiters
@@ -26,7 +28,7 @@ private val msgIdFallbackRegex = """"msg_id"\s*:\s*(\d+)""".toRegex()
 private fun extractMsgIdFallback(text: String) =
     msgIdFallbackRegex.find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
-fun Routing.gameServerWsRoute(trustedProxies: Set<InetAddress>) {
+fun Routing.gameServerWsRoute(trustedProxies: Set<InetAddress>, accessCheckInterval: Duration = 5.seconds) {
     val registry by inject<ConnectedServersRegistry>()
     val metrics by inject<KzMetrics>()
     val rateLimiters by inject<WsRateLimiters>()
@@ -79,19 +81,21 @@ fun Routing.gameServerWsRoute(trustedProxies: Set<InetAddress>) {
 
         val revocationCheck = launch {
             while (true) {
-                delay(5.seconds)
-                val active = try {
-                    isGameServerActive(serverId)
+                delay(accessCheckInterval)
+                val access = try {
+                    sessionAccess(serverId, gameServerIp)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log.warn("Could not check revocation for server {}", serverId, e)
                     continue
                 }
-                if (!active) {
-                    registry.revoke(serverId)
-                    break
+                when (access) {
+                    SessionAccess.ALLOWED -> continue
+                    SessionAccess.INACTIVE -> registry.revoke(serverId)
+                    SessionAccess.IP_DENIED -> session.socket.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Peer no longer allowed"))
                 }
+                break
             }
         }
         try {

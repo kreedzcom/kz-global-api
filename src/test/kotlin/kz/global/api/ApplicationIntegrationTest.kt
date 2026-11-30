@@ -22,6 +22,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.core.eq
+import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.BeforeAll
@@ -92,6 +95,26 @@ class ApplicationIntegrationTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = response.bodyAsText()
         assertTrue(body.contains('#') || body.contains("jvm"))
+    }
+
+    @Test
+    fun `allowlist edit disconnects an established websocket`() = testApplication {
+        environment { config = mapApplicationConfigForTests() }
+        application { configureModule(25.milliseconds) }
+        val key = ByteArray(16) { (it + 1).toByte() }
+        val id = transaction {
+            GameServersTable.insert { it[name] = "live-allowlist"; it[accessKey] = key }[GameServersTable.id]
+        }
+        val ws = createClient { install(WebSockets) }
+
+        ws.ws(path = "/ws/game", request = { header(HttpHeaders.Authorization, "Bearer ${key.toHex()}") }) {
+            send(Frame.Text("{}"))
+            assertTrue(incoming.receive() is Frame.Text)
+            transaction { GameServersTable.update({ GameServersTable.id eq id }) { it[allowedIps] = "192.0.2.1" } }
+
+            val reason = kotlinx.coroutines.withTimeout(5000) { closeReason.await() }
+            assertEquals(io.ktor.websocket.CloseReason.Codes.VIOLATED_POLICY.code, reason?.code)
+        }
     }
 
     @Test
@@ -220,6 +243,26 @@ class ApplicationIntegrationTest {
                 "Invalid message format",
                 response.data.jsonObject["message"]!!.jsonPrimitive.content,
             )
+        }
+    }
+
+    @Test
+    fun `allowlist edit disconnects an established websocket`() = testApplication {
+        environment { config = mapApplicationConfigForTests() }
+        application { configureModule(25.milliseconds) }
+        val key = ByteArray(16) { (it + 1).toByte() }
+        val id = transaction {
+            GameServersTable.insert { it[name] = "live-allowlist"; it[accessKey] = key }[GameServersTable.id]
+        }
+        val ws = createClient { install(WebSockets) }
+
+        ws.ws(path = "/ws/game", request = { header(HttpHeaders.Authorization, "Bearer ${key.toHex()}") }) {
+            send(Frame.Text("{}"))
+            assertTrue(incoming.receive() is Frame.Text)
+            transaction { GameServersTable.update({ GameServersTable.id eq id }) { it[allowedIps] = "192.0.2.1" } }
+
+            val reason = kotlinx.coroutines.withTimeout(5000) { closeReason.await() }
+            assertEquals(io.ktor.websocket.CloseReason.Codes.VIOLATED_POLICY.code, reason?.code)
         }
     }
 

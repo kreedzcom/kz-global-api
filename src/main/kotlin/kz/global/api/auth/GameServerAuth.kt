@@ -19,8 +19,15 @@ private fun activeGameServer(serverId: Int) =
 internal fun lockActiveGameServer(serverId: Int): Boolean =
     activeGameServer(serverId).forUpdate().singleOrNull() != null
 
-internal suspend fun isGameServerActive(serverId: Int): Boolean = withContext(Dispatchers.IO) {
-    suspendTransaction { activeGameServer(serverId).singleOrNull() != null }
+internal enum class SessionAccess { ALLOWED, IP_DENIED, INACTIVE }
+
+internal suspend fun sessionAccess(serverId: Int, clientIp: String): SessionAccess = withContext(Dispatchers.IO) {
+    suspendTransaction {
+        val row = GameServersTable.select(GameServersTable.allowedIps)
+            .where { (GameServersTable.id eq serverId) and (GameServersTable.active eq true) }
+            .singleOrNull() ?: return@suspendTransaction SessionAccess.INACTIVE
+        if (IpAllowlist.isAllowed(clientIp, row[GameServersTable.allowedIps])) SessionAccess.ALLOWED else SessionAccess.IP_DENIED
+    }
 }
 
 suspend fun resolveGameServerToken(bearerToken: String, clientIp: String): Int? {
