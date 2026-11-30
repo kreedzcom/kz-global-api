@@ -10,7 +10,7 @@ Use HTTPS on the deployment's API hostname. Browser clients can issue credential
 
 - `GET /v1/players` lists runners with an eligible personal best, ordered by SteamID.
 - `GET /v1/players/{steamid}/personal-bests` lists their bests by map, pro before nub. Accepts an optional category filter and returns an empty collection when there are no matches.
-- `GET /v1/records/{id}` returns an eligible run by its UUID. `GET /v1/records/{id}/replay` returns a fresh 307 for that run when it has retained replay bytes. A withdrawn or unavailable run returns 404.
+- `GET /v1/records/{id}` returns an eligible run by its UUID. Its `community_name` field contains the server-reported name from the accepted KRP v2 replay. It is `null` for older records and unavailable names, and survives replay pruning. `GET /v1/records/{id}/replay` returns a fresh 307 for that run when it has retained replay bytes. A withdrawn or unavailable run returns 404.
 
 Run responses include `has_replay` for discoverability. A replay can be pruned or withdrawn after a listing is served.
 

@@ -46,6 +46,8 @@ Every finished run must include **`gochecks`** (go-check count) and **`checkpoin
 - **`gochecks == 0`** — **pro** only ( **`checkpoints` may be zero** on linear maps with no intermediate checkpoints).
 - **`gochecks > 0`** — **nub** only; **`checkpoints` must be positive**.
 
+The backend accepts KRP v1 and v2 uploads. For v2, it reads up to 23 bytes of NUL-terminated UTF-8 at header offset 189 as the optional community display name. Blank, malformed, or control-containing names are discarded. Deploy a compatible backend before enabling v2 recording.
+
 On `FILE_ACK` with `status: true`, retire the upload. If `playable` is `false`, discard the local upload copy without adding it to the replay bot cache. Upgrade the API and module together to distinguish retained evidence from playable replays.
 
 ## 3. Handle `get_replay` (message type 9)

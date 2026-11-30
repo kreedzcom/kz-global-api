@@ -112,10 +112,13 @@ class ReplayChunkHandler(
         }
 
         val key = replayService.stageReplay(id, bytes)
-        val committed = when {
-            validation is KrpValidation.Rejected -> recordService.flagInvalidReplay(id, validation.reason, key)
-            pending && !flagged -> recordService.finalizePendingLeaderboard(id, key)
-            else -> replayService.attachReplay(id, key, flagged)
+        val committed = when (validation) {
+            is KrpValidation.Rejected -> recordService.flagInvalidReplay(id, validation.reason, key)
+            is KrpValidation.Accepted -> if (pending && !flagged) {
+                recordService.finalizePendingLeaderboard(id, key, validation.communityName)
+            } else {
+                replayService.attachReplay(id, key, flagged, validation.communityName)
+            }
         }
         if (!committed) {
             replayService.discardUnattachedReplay(key)

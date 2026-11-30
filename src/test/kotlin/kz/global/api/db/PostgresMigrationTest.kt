@@ -55,6 +55,7 @@ class PostgresMigrationTest {
                 )
             }
 
+            Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("9").load().migrate()
             flyway.migrate()
             transaction(database) {
                 exec("""
@@ -67,6 +68,7 @@ class PostgresMigrationTest {
             transaction(database) {
                 val records = MapRecordsTable.selectAll().where { MapRecordsTable.localUid eq "shared" }.toList()
                 assertEquals(setOf(1, 2), records.map { it[MapRecordsTable.serverId] }.toSet())
+                assertEquals(null, records.single { it[MapRecordsTable.id] == recordId }[MapRecordsTable.communityName])
                 assertEquals(replayKey, records.single { it[MapRecordsTable.id] == recordId }[MapRecordsTable.replayR2Key])
                 assertEquals(recordId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
             }

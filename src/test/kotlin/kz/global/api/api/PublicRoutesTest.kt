@@ -95,6 +95,7 @@ class PublicRoutesTest {
         assertEquals(HttpStatusCode.OK, get.status)
         assertEquals(HttpStatusCode.OK, head.status)
         assertContains(json, "Léa 雪")
+        assertEquals(JsonNull, Json.parseToJsonElement(json).jsonObject.getValue("community_name"))
         assertEquals(json.encodeToByteArray().size.toLong(), head.contentLength())
         assertEquals(get.contentType(), head.contentType())
         assertEquals("no-store", head.headers[HttpHeaders.CacheControl])
@@ -130,7 +131,10 @@ class PublicRoutesTest {
             "Problem" to setOf("title", "status", "detail"),
         )
         val schemas = components.getValue("schemas").jsonObject
-        assertEquals(fields.keys, schemas.keys)
+        val detail = schemas.getValue("RecordDetail").jsonObject.getValue("allOf").jsonArray
+        assertEquals("#/components/schemas/Run", detail.first().jsonObject.getValue("\$ref").jsonPrimitive.content)
+        assertEquals(setOf("community_name"), detail.last().jsonObject.getValue("properties").jsonObject.keys)
+        assertEquals(fields.keys + "RecordDetail", schemas.keys)
         fields.forEach { (name, properties) ->
             assertEquals(properties, schemas.getValue(name).jsonObject.getValue("properties").jsonObject.keys, name)
         }
@@ -333,12 +337,15 @@ class PublicRoutesTest {
         setupAdminRoutes(r2Client = storage)
         val raw = createClient { followRedirects = false }
 
+        transaction { MapRecordsTable.update({ MapRecordsTable.id eq personalBest }) { it[communityName] = "KZ Club" } }
+
         val metadata = raw.get("/v1/records/$personalBest")
         val download = raw.get("/v1/records/$personalBest/replay")
         transaction { MapRecordsTable.update({ MapRecordsTable.id eq personalBest }) { it[flagged] = true } }
         val withdrawn = raw.get("/v1/records/$personalBest/replay")
         val hidden = raw.get("/v1/records/$personalBest")
 
+        assertEquals("KZ Club", metadata.json().getValue("community_name").jsonPrimitive.content)
         assertNotEquals(wr, personalBest)
         assertEquals(true, metadata.json()["has_replay"]!!.jsonPrimitive.boolean)
         assertEquals(HttpStatusCode.TemporaryRedirect, download.status)

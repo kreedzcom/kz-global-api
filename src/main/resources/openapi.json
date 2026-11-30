@@ -1161,7 +1161,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Run"
+                  "$ref": "#/components/schemas/RecordDetail"
                 }
               }
             }
@@ -1548,6 +1548,29 @@
             "type": "string"
           }
         }
+      },
+      "RecordDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Run"
+          },
+          {
+            "type": "object",
+            "required": [
+              "community_name"
+            ],
+            "properties": {
+              "community_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 23,
+                "description": "Community name reported in the accepted replay header, when available."
+              }
+            }
+          }
+        ]
       },
       "Run": {
         "type": "object",

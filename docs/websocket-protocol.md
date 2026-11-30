@@ -340,7 +340,7 @@ After a run is accepted with `RECORD_ACK`, the plugin may upload the replay as a
 - `chunk_index` — 0-based chunk index (uint64 on the wire; must fit in a 32-bit range for the API).
 - `chunk_total` — total number of chunks in this upload (uint64 on the wire; bounded server-side).
 
-Once all chunks are received and CRC-validated, the API assembles them and verifies the ZSTD magic header (`0x28 0xB5 0x2F 0xFD`). It then decompresses the body (capped at 100 MiB) and checks that it is a KRP v1 file: magic, version, and section sizes. Frame bytes are not reconstructed. The 256-byte header must match the submitted run's SteamID, map name, checkpoints, and gochecks.
+Once all chunks are received and CRC-validated, the API assembles them and verifies the ZSTD magic header (`0x28 0xB5 0x2F 0xFD`). It then decompresses the body (capped at 100 MiB) and validates KRP v1 (112-byte frames) or v2 (124-byte frames) using the header version and section sizes. Frame bytes are not reconstructed. The 256-byte header must match the submitted run's SteamID, map name, checkpoints, and gochecks.
 
 For a pending run, the API stages each upload under a unique object key, then commits a single replay outcome for the record. Personal-best and world-record updates commit with the chosen replay key. An interrupted upload can retry under the same record ID. The API prunes files outside the replay retention limit. A replay that does not decode or whose header does not match is kept off the leaderboards and stored for review. Its record is flagged when the evidence key commits. A storage failure returns `status: false` so the upload can retry.
 

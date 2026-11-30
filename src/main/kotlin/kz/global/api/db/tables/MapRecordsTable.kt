@@ -16,6 +16,7 @@ object MapRecordsTable : Table("map_record") {
     val checkpoints = integer("checkpoints")
     val gochecks = integer("gochecks")
     val localUid = varchar("local_uid", 64)
+    val communityName = varchar("community_name", 23).nullable()
     val replayR2Key = varchar("replay_r2_key", 255).nullable()
     val flagged = bool("flagged").default(false)
     val flagReason = varchar("flag_reason", 255).nullable()

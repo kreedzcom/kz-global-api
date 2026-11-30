@@ -204,7 +204,7 @@ class ReplayService(
         return key
     }
 
-    suspend fun attachReplay(recordId: Uuid, key: String, flagged: Boolean): Boolean =
+    suspend fun attachReplay(recordId: Uuid, key: String, flagged: Boolean, communityName: String? = null): Boolean =
         withContext(ioDispatcher) {
             suspendTransaction {
                 if (!lockActiveRecordServer(recordId)) return@suspendTransaction false
@@ -214,7 +214,10 @@ class ReplayService(
                         (MapRecordsTable.flagged eq flagged) and
                         (MapRecordsTable.leaderboardPending eq false) and
                         MapRecordsTable.replayR2Key.isNull()
-                }) { it[replayR2Key] = key } == 1
+                }) {
+                    it[replayR2Key] = key
+                    it[MapRecordsTable.communityName] = communityName
+                } == 1
             }
         }
 

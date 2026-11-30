@@ -16,8 +16,9 @@ object KrpFixtures {
         gochecks: Int,
         magic: Long = MAGIC,
         version: Long = 1L,
-        sizeData: Int = 112,
-    ): ByteArray = Zstd.compress(body(steamId, mapName, checkpoints, gochecks, magic, version, sizeData))
+        sizeData: Int = if (version == 2L) 124 else 112,
+        community: ByteArray = byteArrayOf(),
+    ): ByteArray = Zstd.compress(body(steamId, mapName, checkpoints, gochecks, magic, version, sizeData, community))
 
     fun body(
         steamId: String,
@@ -26,7 +27,8 @@ object KrpFixtures {
         gochecks: Int,
         magic: Long = MAGIC,
         version: Long = 1L,
-        sizeData: Int = 112,
+        sizeData: Int = if (version == 2L) 124 else 112,
+        community: ByteArray = byteArrayOf(),
     ): ByteArray {
         val header = ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         header.putLong(magic)
@@ -43,10 +45,12 @@ object KrpFixtures {
         header.putInt(16)
         header.putInt(sizeData)
         header.putInt(0)
+        require(community.size <= 24)
+        header.put(community)
 
         val types = byteArrayOf(2)
         val flags = ByteArray(16) { 0xFF.toByte() }
-        val data = ByteArray(112)
+        val data = ByteArray(if (version == 2L) 124 else 112)
         return header.array() + types + flags + data
     }
 
