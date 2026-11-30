@@ -148,7 +148,7 @@ class ReplayServiceDbTest {
         cleanup.sweep()
 
         assertEquals(listOf(abandoned, abandoned, abandoned), r2.deleteCalls)
-        assertFalse(abandoned in r2.getResponses)
+        assertFalse(r2.getResponses.containsKey(abandoned))
         service.discardUnattachedReplay(winner)
         assertEquals(0L, transaction { ReplayAttempts.selectAll().count() })
         assertContentEquals(byteArrayOf(2), service.getReplayBytesByRecordId(recordId))
