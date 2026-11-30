@@ -5,61 +5,50 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-/**
- * In-memory fixed-window rate limiter keyed by arbitrary string (server id, client IP, etc.).
- */
-class FixedWindowRateLimiter(
-    private val window: Duration,
-    private val maxRequests: Int,
-) {
+class FixedWindowRateLimiter(window: Duration, maxRequests: Int, clock: Clock = Clock.System) {
+    private val budget = ByteBudgetRateLimiter(window, maxRequests.toLong(), clock)
 
-    private data class WindowState(var windowStart: Instant, var count: Int)
-
-    private val windows = ConcurrentHashMap<String, WindowState>()
-
-    fun tryAcquire(key: String): Boolean {
-        val now = Clock.System.now()
-        val state = windows.compute(key) { _, existing ->
-            if (existing == null || now - existing.windowStart >= window) {
-                WindowState(now, 1)
-            } else {
-                existing.count++
-                existing
-            }
-        }!!
-        return state.count <= maxRequests
-    }
-
-    fun reset(key: String) {
-        windows.remove(key)
-    }
-
+    fun tryAcquire(key: String): Boolean = budget.tryAcquire(key, 1)
+    fun reset(key: String) = budget.reset(key)
+    fun evictExpired() = budget.evictExpired()
 }
 
-/**
- * Sliding budget for byte throughput (e.g. replay chunks per server).
- */
 class ByteBudgetRateLimiter(
     private val window: Duration,
     private val maxBytes: Long,
+    private val clock: Clock = Clock.System,
 ) {
-
-    private data class Budget(var windowStart: Instant, var bytes: Long)
+    private data class Budget(val start: Instant, var consumed: Long = 0, var exceeded: Boolean = false)
 
     private val budgets = ConcurrentHashMap<String, Budget>()
 
     fun tryAcquire(key: String, bytes: Int): Boolean {
         if (bytes <= 0) return true
-        val now = Clock.System.now()
-        val budget = budgets.compute(key) { _, existing ->
-            if (existing == null || now - existing.windowStart >= window) {
-                Budget(now, bytes.toLong())
-            } else {
-                existing.bytes += bytes
-                existing
-            }
-        }!!
-        return budget.bytes <= maxBytes
+        var allowed = false
+        budgets.compute(key) { _, current ->
+            val now = clock.now()
+            val budget = if (current == null || now - current.start >= window) Budget(now) else current
+            allowed = !budget.exceeded && bytes <= maxBytes - budget.consumed
+            if (allowed) budget.consumed += bytes else budget.exceeded = true
+            budget
+        }
+        return allowed
     }
 
+    fun reset(key: String) {
+        budgets.remove(key)
+    }
+
+    fun evictExpired(): Int {
+        var removed = 0
+        for (key in budgets.keys) {
+            budgets.computeIfPresent(key) { _, current ->
+                if (clock.now() - current.start >= window) {
+                    removed++
+                    null
+                } else current
+            }
+        }
+        return removed
+    }
 }
