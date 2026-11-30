@@ -39,7 +39,9 @@ fun main(args: Array<String>) {
     EngineMain.main(args)
 }
 
-fun Application.module() {
+fun Application.module() = configureModule(5.seconds)
+
+internal fun Application.configureModule(accessCheckInterval: kotlin.time.Duration) {
 
     val log = LoggerFactory.getLogger("Application")
     val config = loadAppConfig()
@@ -127,7 +129,7 @@ fun Application.module() {
             }
             call.respond(prometheusRegistry.scrape())
         }
-        gameServerWsRoute(config.security.trustedGameServerProxies)
+        gameServerWsRoute(config.security.trustedGameServerProxies, accessCheckInterval)
         publicRoutes(maxConcurrent = minOf(4, (config.database.maximumPoolSize - 1).coerceAtLeast(1)))
         serversRoute()
         pluginVersionsRoute()
