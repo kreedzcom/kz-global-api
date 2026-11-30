@@ -113,6 +113,7 @@ class RecordService(
             val serverId = row[MapRecordsTable.serverId]
             val checkpoints = row[MapRecordsTable.checkpoints]
 
+            if (!ReplayAttempts.consume(recordId, stagedReplayKey)) return@suspendTransaction null
             val (isPb, isWrNub, isWrPro) = applyLeaderboardUpdates(steamid, mapName, recordId, timeMs, gochecks)
 
             MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
@@ -148,6 +149,7 @@ class RecordService(
                 if (row[MapRecordsTable.replayR2Key] != null ||
                     (!row[MapRecordsTable.leaderboardPending] && !row[MapRecordsTable.flagged])
                 ) return@suspendTransaction FlagOutcome.Missing
+                if (!ReplayAttempts.consume(recordId, stagedReplayKey)) return@suspendTransaction FlagOutcome.Missing
 
                 MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                     it[replayR2Key] = stagedReplayKey

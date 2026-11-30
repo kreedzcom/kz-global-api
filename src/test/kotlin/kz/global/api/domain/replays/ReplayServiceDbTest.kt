@@ -9,6 +9,8 @@ import kz.global.api.support.TestDatabase
 import kz.global.api.support.testSecurityConfig
 import kz.global.api.util.uuidV7
 import kz.global.api.ws.ConnectedServersRegistry
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -33,10 +35,10 @@ class FakeR2Client : R2Client(
     client = io.mockk.mockk(relaxed = true),
 ) {
     val putCalls = mutableListOf<Pair<String, ByteArray>>()
-    val deleteCalls = mutableListOf<String>()
+    val deleteCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
     val presignCalls = mutableListOf<String>()
     val getCalls = mutableListOf<String>()
-    val getResponses = mutableMapOf<String, ByteArray>()
+    val getResponses = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     var failDeletes = false
 
     override suspend fun put(key: String, bytes: ByteArray) {
@@ -52,6 +54,7 @@ class FakeR2Client : R2Client(
     override suspend fun delete(key: String) {
         deleteCalls += key
         check(!failDeletes) { "R2 unavailable" }
+        getResponses.remove(key)
     }
 
     override suspend fun presignedGetUrl(key: String): String {
@@ -79,7 +82,10 @@ class ReplayServiceDbTest {
     @BeforeEach
     fun setup() {
         TestDatabase.truncateAll()
+        seedReplayServices()
+    }
 
+    internal fun seedReplayServices() {
         r2 = FakeR2Client()
         service = ReplayService(
             r2Client = r2,
@@ -118,6 +124,61 @@ class ReplayServiceDbTest {
         assertTrue(secondKey.startsWith("replays/$recordId/"))
         assertTrue(firstKey != secondKey)
         assertContentEquals(bytes, r2.putCalls[0].second)
+    }
+
+    @Test
+    fun `cleanup retries abandoned uploads and preserves the committed replay`() = runTest {
+        val recordId = insertRecord("kz_recovery", "uid-recovery")
+        val abandoned = service.stageReplay(recordId, byteArrayOf(1))
+        val winner = service.stageReplay(recordId, byteArrayOf(2))
+        assertTrue(service.attachReplay(recordId, winner, flagged = false))
+        val clock = object : Clock {
+            var time = Clock.System.now() + 2.days
+            override fun now() = time
+        }
+        val cleanup = ReplayCleanup(r2, clock)
+
+        r2.failDeletes = true
+        cleanup.sweep()
+        r2.failDeletes = false
+        clock.time += 1.days
+        cleanup.sweep()
+        r2.put(abandoned, byteArrayOf(3))
+        clock.time += 2.days
+        cleanup.sweep()
+
+        assertEquals(listOf(abandoned, abandoned, abandoned), r2.deleteCalls)
+        assertFalse(r2.getResponses.containsKey(abandoned))
+        service.discardUnattachedReplay(winner)
+        assertEquals(0L, transaction { ReplayAttempts.selectAll().count() })
+        assertContentEquals(byteArrayOf(2), service.getReplayBytesByRecordId(recordId))
+    }
+
+    @Test
+    fun `cleanup claims fence attachment and preserve committed evidence`() = runTest {
+        val id = insertRecord("kz_claim", "uid-claim")
+        val evidence = insertRecord("kz_claim", "uid-evidence")
+        val staged = service.stageReplay(id, byteArrayOf(1))
+        val evidenceKey = service.stageReplay(evidence, byteArrayOf(2))
+        val missing = "replays/$id/${kotlin.uuid.Uuid.random()}.krpz"
+        transaction {
+            MapRecordsTable.update({ MapRecordsTable.id eq evidence }) { it[flagged] = true }
+            ReplayAttempts.begin(id, missing, Clock.System.now())
+        }
+        assertTrue(service.attachReplay(evidence, evidenceKey, flagged = true))
+        val clock = object : Clock { override fun now() = Clock.System.now() + 2.days }
+        val cleanup = ReplayCleanup(r2, clock)
+
+        kotlinx.coroutines.coroutineScope {
+            listOf(launch { cleanup.sweep() }, launch { cleanup.sweep() }).joinAll()
+        }
+        val attached = service.attachReplay(id, staged, flagged = false)
+
+        assertFalse(attached)
+        assertEquals(1, r2.deleteCalls.count { it == staged })
+        assertEquals(1, r2.deleteCalls.count { it == missing })
+        assertFalse(evidenceKey in r2.deleteCalls)
+        assertContentEquals(byteArrayOf(2), service.getReplayBytesByRecordId(evidence))
     }
 
     @Test

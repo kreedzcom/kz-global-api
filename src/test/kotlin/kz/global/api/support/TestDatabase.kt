@@ -58,7 +58,7 @@ object TestDatabase {
         transaction(database) {
             listOf(
                 "world_record", "best_nub_record", "best_pro_record",
-                "map_record", "map_minimum_time", "replay_upload_session",
+                "replay_upload_attempt", "map_record", "map_minimum_time", "replay_upload_session",
                 "event_log", "plugin_version", "game_server", "player", "map",
             ).forEach { table -> exec("DELETE FROM $table") }
         }

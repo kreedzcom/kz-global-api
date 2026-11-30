@@ -225,3 +225,7 @@ Tracks in-flight multi-chunk replay uploads (schema only — current state is he
 **Nullable map metadata** — all columns in `map` except `name` are nullable so maps can be created lazily on first record submission without requiring any prior admin setup.
 
 **`gochecks` and `checkpoints` on `map_record`** — both are required on every run. **`gochecks == 0`** → **pro** leaderboard only; **`gochecks > 0`** → **nub** only. **`checkpoints`** is the aggregate checkpoint touch count; if **`gochecks > 0`**, the API rejects **`checkpoints == 0`** as an impossible combination.
+
+## Replay upload attempts
+
+Each new R2 upload records its unique object key, record UUID, creation time and next cleanup time in `replay_upload_attempt`. The cleanup-time index supports bounded scans. A claim fences subsequent attachment, and the deletion marker schedules a second pass for late PUTs. Attempts survive record deletion so abandoned objects can still be reclaimed.

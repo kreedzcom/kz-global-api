@@ -55,6 +55,7 @@ class PostgresMigrationTest {
                 )
             }
 
+            Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("9").load().migrate()
             flyway.migrate()
             transaction(database) {
                 exec("""
