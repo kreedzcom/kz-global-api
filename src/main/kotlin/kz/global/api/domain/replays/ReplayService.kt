@@ -201,7 +201,7 @@ class ReplayService(
     suspend fun stageReplay(recordId: Uuid, bytes: ByteArray): String {
         val key = "replays/$recordId/${Uuid.random()}.krpz"
         withContext(ioDispatcher) { suspendTransaction { ReplayAttempts.begin(recordId, key, clock.now()) } }
-        kotlinx.coroutines.withTimeout(10.minutes) { r2Client.put(key, bytes) }
+        check(withTimeoutOrNull(10.minutes) { r2Client.put(key, bytes); true } == true) { "Replay upload timed out" }
         metrics.replayUploads.increment()
         return key
     }
