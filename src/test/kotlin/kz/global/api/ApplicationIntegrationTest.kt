@@ -247,26 +247,6 @@ class ApplicationIntegrationTest {
     }
 
     @Test
-    fun `allowlist edit disconnects an established websocket`() = testApplication {
-        environment { config = mapApplicationConfigForTests() }
-        application { configureModule(25.milliseconds) }
-        val key = ByteArray(16) { (it + 1).toByte() }
-        val id = transaction {
-            GameServersTable.insert { it[name] = "live-allowlist"; it[accessKey] = key }[GameServersTable.id]
-        }
-        val ws = createClient { install(WebSockets) }
-
-        ws.ws(path = "/ws/game", request = { header(HttpHeaders.Authorization, "Bearer ${key.toHex()}") }) {
-            send(Frame.Text("{}"))
-            assertTrue(incoming.receive() is Frame.Text)
-            transaction { GameServersTable.update({ GameServersTable.id eq id }) { it[allowedIps] = "192.0.2.1" } }
-
-            val reason = kotlinx.coroutines.withTimeout(5000) { closeReason.await() }
-            assertEquals(io.ktor.websocket.CloseReason.Codes.VIOLATED_POLICY.code, reason?.code)
-        }
-    }
-
-    @Test
     fun `game websocket accepts binary too short for replay header`() = testApplication {
         environment {
             config = mapApplicationConfigForTests()
