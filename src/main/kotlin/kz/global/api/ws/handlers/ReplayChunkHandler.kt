@@ -108,7 +108,7 @@ class ReplayChunkHandler(
         val pending = record[MapRecordsTable.leaderboardPending]
         if (!pending && !flagged) {
             if (validation is KrpValidation.Rejected) return null
-            if (!replayService.isRecordInTop10(id, map, category)) return true
+            if (!replayService.shouldRetainReplay(id, map, category)) return true
         }
 
         val key = replayService.stageReplay(id, bytes)

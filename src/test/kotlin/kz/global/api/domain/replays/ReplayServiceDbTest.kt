@@ -8,7 +8,9 @@ import kz.global.api.storage.R2Client
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.testSecurityConfig
 import kz.global.api.util.uuidV7
-import kz.global.api.ws.ConnectedServersRegistry
+import kz.global.api.ws.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -79,7 +81,10 @@ class ReplayServiceDbTest {
     @BeforeEach
     fun setup() {
         TestDatabase.truncateAll()
+        seedReplayServices()
+    }
 
+    internal fun seedReplayServices() {
         r2 = FakeR2Client()
         service = ReplayService(
             r2Client = r2,
@@ -438,6 +443,50 @@ class ReplayServiceDbTest {
                 assertEquals("replays/$id.krpz", MapRecordsTable.selectAll().where { MapRecordsTable.id eq id }.single()[MapRecordsTable.replayR2Key])
             }
             assertNull(MapRecordsTable.selectAll().where { MapRecordsTable.id eq outsideId }.single()[MapRecordsTable.replayR2Key])
+        }
+    }
+
+    @Test
+    fun `pruning preserves tied incumbent outside the first ten players`() = runTest {
+        for (category in listOf("pro", "nub")) {
+            val map = "kz_ties_$category"
+            val records = (0..11).reversed().associateWith { index ->
+                val player = "STEAM_0:0:" + (100 + index)
+                val id = insertRecord(map, "uid-$category-$index", if (index == 11) 50_000L else 30_000L)
+                transaction {
+                    PlayersTable.insertIgnore { it[PlayersTable.steamid] = player; it[lastNickname] = player }
+                    MapRecordsTable.update({ MapRecordsTable.id eq id }) {
+                        it[playerSteamid] = player
+                        it[gochecks] = if (category == "nub") 1 else 0
+                        it[replayR2Key] = "replays/$id.krpz"
+                    }
+                    if (category == "pro") BestProRecordsTable.insert {
+                        it[playerSteamid] = player; it[mapName] = map; it[recordId] = id
+                    } else BestNubRecordsTable.insert {
+                        it[playerSteamid] = player; it[mapName] = map; it[recordId] = id
+                    }
+                    if (index == 10) WorldRecordsTable.insert {
+                        it[mapName] = map; it[WorldRecordsTable.category] = category; it[recordId] = id
+                    }
+                }
+                id
+            }
+
+            service.pruneReplaysOutsideTop10(map, category)
+
+            val expected = (0..9).map { "STEAM_0:0:" + (100 + it) }
+            val rankings = kz.global.api.domain.rankings.PublicRankings()
+            assertEquals(expected, rankings.leaderboard(map, category, emptyList(), 10)!!.map { it.steamid })
+            val (session, sent) = kz.global.api.support.mockSession()
+            val query = Json.encodeToJsonElement(WantCourseTopPayload(map, category, 10, 0))
+            kz.global.api.ws.handlers.CourseTopHandler(kz.global.api.support.testWsRateLimiters())
+                .handle(session, WsEnvelope(msgType = MsgType.WANT_COURSE_TOP, msgId = 1, data = query))
+            val page = Json.decodeFromJsonElement(CourseTopPayload.serializer(), sent().single().data)
+            assertEquals(expected, page.entries.map { it.steamid })
+            assertEquals("https://r2.example.com/presigned/replays/${records[10]}.krpz", service.getPresignedUrl(map, category))
+            assertTrue(service.shouldRetainReplay(records.getValue(10), map, category))
+            assertTrue("replays/${records[11]}.krpz" in r2.deleteCalls)
+            assertTrue((0..10).none { "replays/${records[it]}.krpz" in r2.deleteCalls })
         }
     }
 

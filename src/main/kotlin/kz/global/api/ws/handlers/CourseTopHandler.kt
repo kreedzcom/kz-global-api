@@ -42,7 +42,7 @@ class CourseTopHandler(
                         (BestProRecordsTable.mapName eq payload.mapName) and
                             MapRecordsTable.leaderboardEligible()
                     }
-                    .orderBy(MapRecordsTable.timeMs)
+                    .orderBy(MapRecordsTable.timeMs to SortOrder.ASC, MapRecordsTable.playerSteamid to SortOrder.ASC)
                     .limit(limit)
                     .offset(offset.toLong())
                     .toList()
@@ -65,7 +65,7 @@ class CourseTopHandler(
                         (BestNubRecordsTable.mapName eq payload.mapName) and
                             MapRecordsTable.leaderboardEligible()
                     }
-                    .orderBy(MapRecordsTable.timeMs)
+                    .orderBy(MapRecordsTable.timeMs to SortOrder.ASC, MapRecordsTable.playerSteamid to SortOrder.ASC)
                     .limit(limit)
                     .offset(offset.toLong())
                     .toList()
