@@ -142,11 +142,12 @@ fun Route.serversRoute() {
 
                 val actor = AdminActor.fromCall(call)
 
-                suspendTransaction {
+                val updated = suspendTransaction {
                     GameServersTable.update({ GameServersTable.id eq serverId }) {
                         it[active] = false
                     }
                 }
+                if (updated == 0) return@delete call.respond(HttpStatusCode.NotFound)
                 registry.revoke(serverId)
 
                 auditLogger.log(

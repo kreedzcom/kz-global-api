@@ -211,8 +211,36 @@ class ServersRouteTest {
     // ─── DELETE /admin/servers/{id} ───────────────────────────────────────────
 
     @Test
-    fun `DELETE server sets active to false`() = testApplication {
-        setupAdminRoutes()
+    fun `deleting an unallocated id allows the next server to connect`() = testApplication {
+        val registry = kz.global.api.ws.ConnectedServersRegistry()
+        setupAdminRoutes(registry = registry)
+        val nextId = transaction {
+            GameServersTable.insert {
+                it[name] = "previous"
+                it[accessKey] = ByteArray(16)
+            }[GameServersTable.id] + 1
+        }
+
+        val deleted = client.delete("/admin/servers/$nextId") { header(HttpHeaders.Authorization, adminAuth()) }
+        val created = client.post("/admin/servers") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"new-server"}""")
+        }
+        val body = Json.parseToJsonElement(created.bodyAsText()).jsonObject
+        val authenticated = kz.global.api.auth.resolveGameServerToken(body.getValue("accessKey").jsonPrimitive.content, "127.0.0.1")
+
+        assertEquals(HttpStatusCode.NotFound, deleted.status)
+        assertEquals(nextId, authenticated)
+        assertTrue(registry.register(kz.global.api.support.mockSession(nextId).first))
+        val events = kz.global.api.db.tables.EventLogTable
+        assertEquals(0L, transaction { events.selectAll().where { events.eventType eq "SERVER_DEACTIVATED" }.count() })
+    }
+
+    @Test
+    fun `DELETE server deactivates and disconnects an existing server idempotently`() = testApplication {
+        val registry = kz.global.api.ws.ConnectedServersRegistry()
+        setupAdminRoutes(registry = registry)
         val serverId = transaction {
             GameServersTable.insert {
                 it[name] = "to-delete"
@@ -220,10 +248,14 @@ class ServersRouteTest {
             }[GameServersTable.id]
         }
 
-        val response = client.delete("/admin/servers/$serverId") {
-            header(HttpHeaders.Authorization, adminAuth())
-        }
+        startApplication()
+        assertTrue(registry.register(kz.global.api.support.mockSession(serverId).first))
 
+        val response = client.delete("/admin/servers/$serverId") { header(HttpHeaders.Authorization, adminAuth()) }
+        val repeated = client.delete("/admin/servers/$serverId") { header(HttpHeaders.Authorization, adminAuth()) }
+
+        assertNull(registry.get(serverId))
+        assertEquals(HttpStatusCode.NoContent, repeated.status)
         assertEquals(HttpStatusCode.NoContent, response.status)
         val active = transaction {
             GameServersTable.selectAll()

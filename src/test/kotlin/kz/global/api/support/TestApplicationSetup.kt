@@ -49,6 +49,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
     configureRegistry: ConnectedServersRegistry.() -> Unit = {},
     broadcastService: BroadcastService? = null,
     publicClock: kotlin.time.TimeSource = kotlin.time.TimeSource.Monotonic,
+    registry: ConnectedServersRegistry = ConnectedServersRegistry(),
 ) {
     val r2Binding = r2Client
     val broadcastBinding = broadcastService
@@ -70,7 +71,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
 
         install(Koin) {
             modules(module {
-                single { ConnectedServersRegistry().also(configureRegistry) }
+                single { registry.also(configureRegistry) }
                 single { meterRegistry as io.micrometer.core.instrument.MeterRegistry }
                 single { KzMetrics(get(), get()) }
                 single { KzEventBus() }
