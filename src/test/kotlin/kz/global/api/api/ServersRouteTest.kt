@@ -212,8 +212,8 @@ class ServersRouteTest {
 
     @Test
     fun `deleting an unallocated id allows the next server to connect`() = testApplication {
-        lateinit var registry: kz.global.api.ws.ConnectedServersRegistry
-        setupAdminRoutes(configureRegistry = { registry = this })
+        val registry = kz.global.api.ws.ConnectedServersRegistry()
+        setupAdminRoutes(registry = registry)
         val nextId = transaction {
             GameServersTable.insert {
                 it[name] = "previous"
@@ -239,8 +239,8 @@ class ServersRouteTest {
 
     @Test
     fun `DELETE server deactivates and disconnects an existing server idempotently`() = testApplication {
-        lateinit var registry: kz.global.api.ws.ConnectedServersRegistry
-        setupAdminRoutes(configureRegistry = { registry = this })
+        val registry = kz.global.api.ws.ConnectedServersRegistry()
+        setupAdminRoutes(registry = registry)
         val serverId = transaction {
             GameServersTable.insert {
                 it[name] = "to-delete"
@@ -249,7 +249,6 @@ class ServersRouteTest {
         }
 
         startApplication()
-        client.get("/admin/servers/connected") { header(HttpHeaders.Authorization, adminAuth()) }
         assertTrue(registry.register(kz.global.api.support.mockSession(serverId).first))
 
         val response = client.delete("/admin/servers/$serverId") { header(HttpHeaders.Authorization, adminAuth()) }
