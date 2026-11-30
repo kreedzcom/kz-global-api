@@ -3,6 +3,7 @@ package kz.global.api.domain.replays
 import kz.global.api.config.SecurityConfig
 import kz.global.api.db.tables.BestNubRecordsTable
 import kz.global.api.db.tables.BestProRecordsTable
+import kz.global.api.db.tables.ReplayAttempts
 import kz.global.api.db.tables.MapRecordsTable
 import kz.global.api.db.tables.WorldRecordsTable
 import kz.global.api.domain.records.lockActiveRecordServer
@@ -199,7 +200,8 @@ class ReplayService(
 
     suspend fun stageReplay(recordId: Uuid, bytes: ByteArray): String {
         val key = "replays/$recordId/${Uuid.random()}.krpz"
-        r2Client.put(key, bytes)
+        withContext(ioDispatcher) { suspendTransaction { ReplayAttempts.begin(recordId, key, clock.now()) } }
+        kotlinx.coroutines.withTimeout(10.minutes) { r2Client.put(key, bytes) }
         metrics.replayUploads.increment()
         return key
     }
@@ -209,22 +211,25 @@ class ReplayService(
             suspendTransaction {
                 if (!lockActiveRecordServer(recordId)) return@suspendTransaction false
                 if (!lockRecordMap(recordId)) return@suspendTransaction false
-                MapRecordsTable.update({
+                val attached = MapRecordsTable.update({
                     (MapRecordsTable.id eq recordId) and
                         (MapRecordsTable.flagged eq flagged) and
                         (MapRecordsTable.leaderboardPending eq false) and
                         MapRecordsTable.replayR2Key.isNull()
                 }) { it[replayR2Key] = key } == 1
+                if (attached) check(ReplayAttempts.consume(recordId, key)) { "Upload attempt expired" }
+                attached
             }
         }
 
     suspend fun discardUnattachedReplay(key: String) {
-        try {
-            r2Client.delete(key)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("Failed to delete unattached replay {}", key, e)
+        withContext(ioDispatcher) {
+            val scheduled = suspendTransaction {
+                ReplayAttempts.update({ (ReplayAttempts.key eq key) and (ReplayAttempts.claimed eq false) }) {
+                    it[cleanupAt] = clock.now()
+                } == 1
+            }
+            if (scheduled) ReplayCleanup(r2Client, clock).clean(key)
         }
     }
 

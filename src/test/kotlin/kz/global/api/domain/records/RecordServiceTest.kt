@@ -120,7 +120,7 @@ class RecordServiceTest {
 
         val result = service.submit(serverId, pluginVersionId, payload)
         assertIs<RecordResult.Accepted>(result)
-        assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNotNull(
@@ -162,7 +162,7 @@ class RecordServiceTest {
 
         val result = service.submit(serverId, pluginVersionId, payload)
         assertIs<RecordResult.Accepted>(result)
-        assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNotNull(
@@ -257,7 +257,7 @@ class RecordServiceTest {
         val payload = AddRecordPayload(steamid, "kz_wr", 20_000L, "uid-wr", 0, 0)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
-        assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNull(
@@ -278,7 +278,7 @@ class RecordServiceTest {
         val payload = AddRecordPayload(steamid, "kz_nub", 40_000L, "uid-nub-wr", 10, 3)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
-        assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNotNull(
@@ -300,7 +300,7 @@ class RecordServiceTest {
     fun `faster run replaces world record`() = runTest {
         val slow = AddRecordPayload(steamid, "kz_race", 50_000L, "uid-slow", 0, 0)
         val slowResult = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, slow))
-        assertTrue(service.finalizePendingLeaderboard(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
         val steamid2 = "STEAM_0:0:99999"
         transaction {
             PlayersTable.upsert(PlayersTable.steamid) {
@@ -311,7 +311,7 @@ class RecordServiceTest {
         val fast = AddRecordPayload(steamid2, "kz_race", 30_000L, "uid-fast", 0, 0)
 
         val fastResult = service.submit(serverId, pluginVersionId, fast) as RecordResult.Accepted
-        assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
 
         transaction {
             val wr = WorldRecordsTable.selectAll()
@@ -325,7 +325,7 @@ class RecordServiceTest {
     fun `slower run does not replace world record`() = runTest {
         val fast = AddRecordPayload(steamid, "kz_hold", 20_000L, "uid-hold-fast", 0, 0)
         val fastResult = service.submit(serverId, pluginVersionId, fast) as RecordResult.Accepted
-        assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
         val steamid2 = "STEAM_0:0:77777"
         transaction {
             PlayersTable.upsert(PlayersTable.steamid) {
@@ -336,7 +336,7 @@ class RecordServiceTest {
         val slow = AddRecordPayload(steamid2, "kz_hold", 40_000L, "uid-hold-slow", 0, 0)
 
         val slowResult = service.submit(serverId, pluginVersionId, slow) as RecordResult.Accepted
-        assertTrue(service.finalizePendingLeaderboard(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
 
         transaction {
             val slowBest = BestProRecordsTable.selectAll()
@@ -357,11 +357,11 @@ class RecordServiceTest {
     fun `pro run slower than player nub run does not overwrite nub best`() = runTest {
         val nub = AddRecordPayload(steamid, "kz_mix", 20_000L, "uid-mix-nub", 8, 5)
         val nubResult = service.submit(serverId, pluginVersionId, nub) as RecordResult.Accepted
-        assertTrue(service.finalizePendingLeaderboard(nubResult.recordId, "replays/${nubResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(nubResult.recordId, "replays/${nubResult.recordId}.krpz"))
         val pro = AddRecordPayload(steamid, "kz_mix", 25_000L, "uid-mix-pro", 0, 0)
 
         val proResult = service.submit(serverId, pluginVersionId, pro) as RecordResult.Accepted
-        assertTrue(service.finalizePendingLeaderboard(proResult.recordId, "replays/${proResult.recordId}.krpz"))
+        assertTrue(service.finalizeTestReplay(proResult.recordId, "replays/${proResult.recordId}.krpz"))
 
         transaction {
             val proBest = BestProRecordsTable.selectAll()

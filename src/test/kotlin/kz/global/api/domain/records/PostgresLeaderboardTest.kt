@@ -64,7 +64,7 @@ class PostgresLeaderboardTest {
         val fastId = submissions.take(2).filterIsInstance<RecordResult.Accepted>().single().recordId
         val slowId = assertIs<RecordResult.Accepted>(submissions.last()).recordId
         val results = listOf(fastId, fastId, slowId).map { id ->
-            async { service.finalizePendingLeaderboard(id, "replays/$id.krpz") }
+            async { service.finalizeTestReplay(id, "replays/$id/${kotlin.uuid.Uuid.random()}.krpz") }
         }.awaitAll()
 
         assertEquals(RecordResult.Duplicate(fastId), submissions.take(2).filterIsInstance<RecordResult.Duplicate>().single())
@@ -79,7 +79,7 @@ class PostgresLeaderboardTest {
         val slowerId = assertIs<RecordResult.Accepted>(service.submit(secondServer, version, slower)).recordId
         listOf(
             async { service.flagInvalidReplay(fastId, "test invalidation") },
-            async { service.finalizePendingLeaderboard(slowerId, "replays/$slowerId.krpz") },
+            async { service.finalizeTestReplay(slowerId, "replays/$slowerId.krpz") },
         ).awaitAll()
 
         transaction(database) {
@@ -94,6 +94,6 @@ class PostgresLeaderboardTest {
         assertEquals(slowId.toString(), rankings.personalBests(fast.steamid, "pro", emptyList(), 2).single().id)
         assertEquals(slowId.toString(), rankings.worldRecords("kz_pg", "pro", emptyList(), 2).single().id)
         assertNull(rankings.replayKey(fastId))
-        assertEquals("replays/$slowId.krpz", rankings.replayKey(slowId))
+        assertTrue(rankings.replayKey(slowId)!!.startsWith("replays/$slowId/"))
     }
 }

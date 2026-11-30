@@ -73,7 +73,7 @@ class RecordServiceFinalizeLeaderboardTest {
             assertEquals(0, BestProRecordsTable.selectAll().count())
         }
 
-        val finalized = service.finalizePendingLeaderboard(submit.recordId, "replays/${submit.recordId}.krpz")
+        val finalized = service.finalizeTestReplay(submit.recordId, "replays/${submit.recordId}.krpz")
 
         assertTrue(finalized)
         transaction {
@@ -92,7 +92,7 @@ class RecordServiceFinalizeLeaderboardTest {
         val replayKey = "replays/${before.recordId}.krpz"
 
         val later = service.submit(serverId, pluginVersionId, payload.copy(localUid = "uid-after"))
-        val ranked = service.finalizePendingLeaderboard(before.recordId, replayKey)
+        val ranked = service.finalizeTestReplay(before.recordId, replayKey)
         val flagged = service.flagInvalidReplay(before.recordId, "invalid replay", replayKey)
 
         assertEquals(RecordResult.ServerInactive, later)

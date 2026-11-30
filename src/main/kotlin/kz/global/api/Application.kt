@@ -78,6 +78,19 @@ fun Application.module() {
         configureAdminAuth(config.admin)
     }
 
+    val replayCleanup = kz.global.api.domain.replays.ReplayCleanup(getKoin().get())
+    launch {
+        while (isActive) {
+            try {
+                replayCleanup.sweep()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("Replay cleanup will retry next hour", e)
+            }
+            delay(3600.seconds)
+        }
+    }
     val registry by inject<ConnectedServersRegistry>()
     val replays by inject<ReplayService>()
     launch {
