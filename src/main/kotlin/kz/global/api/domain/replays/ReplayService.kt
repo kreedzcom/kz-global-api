@@ -230,17 +230,17 @@ class ReplayService(
 
     fun categoryForGochecks(gochecks: Int): String = if (gochecks == 0) "pro" else "nub"
 
-    suspend fun isRecordInTop10(recordId: Uuid, mapName: String, category: String): Boolean =
+    suspend fun shouldRetainReplay(recordId: Uuid, mapName: String, category: String): Boolean =
         withContext(ioDispatcher) {
             suspendTransaction {
-                recordId in findTop10RecordIds(mapName, category)
+                recordId in retainedRecordIds(mapName, category)
             }
         }
 
     suspend fun pruneReplaysOutsideTop10(mapName: String, category: String) {
         val toDelete = withContext(ioDispatcher) {
             suspendTransaction {
-                val top10Ids = findTop10RecordIds(mapName, category)
+                val top10Ids = retainedRecordIds(mapName, category)
                 val categoryFilter = if (category == "pro") {
                     MapRecordsTable.gochecks eq 0
                 } else {
@@ -274,7 +274,7 @@ class ReplayService(
                             ?: return@suspendTransaction false
                         if (current[MapRecordsTable.flagged] ||
                             current[MapRecordsTable.replayR2Key] != r2Key ||
-                            recordId in findTop10RecordIds(mapName, category)
+                            recordId in retainedRecordIds(mapName, category)
                         ) return@suspendTransaction false
 
                         // Keep this decision serialized with leaderboard repair and replay attachment.
@@ -443,13 +443,13 @@ class ReplayService(
         return prefix.indices.all { this[it] == prefix[it] }
     }
 
-    private fun findTop10RecordIds(mapName: String, category: String): Set<Uuid> =
-        if (category == "pro") {
+    private fun retainedRecordIds(mapName: String, category: String): Set<Uuid> {
+        val topTen = if (category == "pro") {
             BestProRecordsTable
                 .join(MapRecordsTable, JoinType.INNER, BestProRecordsTable.recordId, MapRecordsTable.id)
                 .select(BestProRecordsTable.recordId)
                 .where { (BestProRecordsTable.mapName eq mapName) and MapRecordsTable.leaderboardEligible() }
-                .orderBy(MapRecordsTable.timeMs)
+                .orderBy(MapRecordsTable.timeMs to SortOrder.ASC, MapRecordsTable.playerSteamid to SortOrder.ASC)
                 .limit(TOP_REPLAY_COUNT)
                 .map { it[BestProRecordsTable.recordId] }
                 .toSet()
@@ -458,10 +458,14 @@ class ReplayService(
                 .join(MapRecordsTable, JoinType.INNER, BestNubRecordsTable.recordId, MapRecordsTable.id)
                 .select(BestNubRecordsTable.recordId)
                 .where { (BestNubRecordsTable.mapName eq mapName) and MapRecordsTable.leaderboardEligible() }
-                .orderBy(MapRecordsTable.timeMs)
+                .orderBy(MapRecordsTable.timeMs to SortOrder.ASC, MapRecordsTable.playerSteamid to SortOrder.ASC)
                 .limit(TOP_REPLAY_COUNT)
                 .map { it[BestNubRecordsTable.recordId] }
                 .toSet()
         }
-
+        val wr = WorldRecordsTable.select(WorldRecordsTable.recordId)
+            .where { (WorldRecordsTable.mapName eq mapName) and (WorldRecordsTable.category eq category) }
+            .singleOrNull()?.get(WorldRecordsTable.recordId)
+        return if (wr == null) topTen else topTen + wr
+    }
 }
