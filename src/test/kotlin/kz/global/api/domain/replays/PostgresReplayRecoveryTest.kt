@@ -22,6 +22,7 @@ class PostgresReplayRecoveryTest {
             val fixture = ReplayServiceDbTest()
             fixture.seedReplayServices()
             fixture.`cleanup retries abandoned uploads and preserves the committed replay`()
+            fixture.`cleanup claims fence attachment and preserve committed evidence`()
         } finally {
             flyway.clean()
         }

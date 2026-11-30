@@ -211,14 +211,15 @@ class ReplayService(
             suspendTransaction {
                 if (!lockActiveRecordServer(recordId)) return@suspendTransaction false
                 if (!lockRecordMap(recordId)) return@suspendTransaction false
-                val attached = MapRecordsTable.update({
+                val eligible = MapRecordsTable.select(MapRecordsTable.id).where {
                     (MapRecordsTable.id eq recordId) and
                         (MapRecordsTable.flagged eq flagged) and
                         (MapRecordsTable.leaderboardPending eq false) and
                         MapRecordsTable.replayR2Key.isNull()
-                }) { it[replayR2Key] = key } == 1
-                if (attached) check(ReplayAttempts.consume(recordId, key)) { "Upload attempt expired" }
-                attached
+                }.forUpdate().any()
+                if (!eligible || !ReplayAttempts.consume(recordId, key)) return@suspendTransaction false
+                MapRecordsTable.update({ MapRecordsTable.id eq recordId }) { it[replayR2Key] = key }
+                true
             }
         }
 

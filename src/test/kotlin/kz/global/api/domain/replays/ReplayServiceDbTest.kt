@@ -9,6 +9,8 @@ import kz.global.api.support.TestDatabase
 import kz.global.api.support.testSecurityConfig
 import kz.global.api.util.uuidV7
 import kz.global.api.ws.ConnectedServersRegistry
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -33,10 +35,10 @@ class FakeR2Client : R2Client(
     client = io.mockk.mockk(relaxed = true),
 ) {
     val putCalls = mutableListOf<Pair<String, ByteArray>>()
-    val deleteCalls = mutableListOf<String>()
+    val deleteCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
     val presignCalls = mutableListOf<String>()
     val getCalls = mutableListOf<String>()
-    val getResponses = mutableMapOf<String, ByteArray>()
+    val getResponses = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     var failDeletes = false
 
     override suspend fun put(key: String, bytes: ByteArray) {
@@ -150,6 +152,33 @@ class ReplayServiceDbTest {
         service.discardUnattachedReplay(winner)
         assertEquals(0L, transaction { ReplayAttempts.selectAll().count() })
         assertContentEquals(byteArrayOf(2), service.getReplayBytesByRecordId(recordId))
+    }
+
+    @Test
+    fun `cleanup claims fence attachment and preserve committed evidence`() = runTest {
+        val id = insertRecord("kz_claim", "uid-claim")
+        val evidence = insertRecord("kz_claim", "uid-evidence")
+        val staged = service.stageReplay(id, byteArrayOf(1))
+        val evidenceKey = service.stageReplay(evidence, byteArrayOf(2))
+        val missing = "replays/$id/${kotlin.uuid.Uuid.random()}.krpz"
+        transaction {
+            MapRecordsTable.update({ MapRecordsTable.id eq evidence }) { it[flagged] = true }
+            ReplayAttempts.begin(id, missing, Clock.System.now())
+        }
+        assertTrue(service.attachReplay(evidence, evidenceKey, flagged = true))
+        val clock = object : Clock { override fun now() = Clock.System.now() + 2.days }
+        val cleanup = ReplayCleanup(r2, clock)
+
+        kotlinx.coroutines.coroutineScope {
+            listOf(launch { cleanup.sweep() }, launch { cleanup.sweep() }).joinAll()
+        }
+        val attached = service.attachReplay(id, staged, flagged = false)
+
+        assertFalse(attached)
+        assertEquals(1, r2.deleteCalls.count { it == staged })
+        assertEquals(1, r2.deleteCalls.count { it == missing })
+        assertFalse(evidenceKey in r2.deleteCalls)
+        assertContentEquals(byteArrayOf(2), service.getReplayBytesByRecordId(evidence))
     }
 
     @Test
