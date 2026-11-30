@@ -78,6 +78,13 @@ fun Application.module() {
         configureAdminAuth(config.admin)
     }
 
+    val rateLimiters by inject<kz.global.api.security.WsRateLimiters>()
+    launch {
+        while (isActive) {
+            delay(60.seconds)
+            rateLimiters.evictExpired()
+        }
+    }
     val registry by inject<ConnectedServersRegistry>()
     val replays by inject<ReplayService>()
     launch {

@@ -12,6 +12,13 @@ class WsRateLimiters(config: SecurityConfig) {
 
     val readQueryByServer = FixedWindowRateLimiter(1.seconds, config.readQueryPerServerPerSecond)
 
+    fun evictExpired() {
+        wsUpgradeByIp.evictExpired()
+        addRecordByServer.evictExpired()
+        readQueryByServer.evictExpired()
+        replayBytesByServer.evictExpired()
+    }
+
     val replayBytesByServer = ByteBudgetRateLimiter(1.seconds, config.replayBytesPerServerPerSecond)
 
 }
