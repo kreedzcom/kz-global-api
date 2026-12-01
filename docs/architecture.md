@@ -217,7 +217,7 @@ Application-layer abuse controls (all tunable under `security.*` in `application
 | **Replay assembly caps** | Max assembled replay bytes (default 100 MiB), max concurrent in-flight uploads per server, TTL eviction of stale partial uploads |
 | **Replay binding** | In-memory upload state and R2 store require matching `server_id` + `local_uid` |
 | **Player bans** | `player.is_banned` enforced on `PLAYER_JOIN` and `ADD_RECORD`; admin `PATCH /admin/players/{steamid}/ban` |
-| **Replay-gated leaderboards** | Every run is inserted with `leaderboard_pending`. PB/WR updates wait until the replay decompresses as KRP v1 and its header matches the run. A mismatch is flagged and stays off the boards |
+| **Replay-gated leaderboards** | Every run is inserted with `leaderboard_pending`. PB/WR updates wait until the replay decompresses as KRP v1 or v2 and its header matches the run. A mismatch is flagged and stays off the boards |
 | **WR improvement ratio** | Optional `MAX_WR_IMPROVEMENT_RATIO` rejects runs that beat the WR by more than a configured fraction |
 | **Metrics auth** | `GET /metrics` requires `METRICS_BEARER_KEY` when set (Prometheus scrapes with bearer token in production) |
 | **Event log retention** | Background job deletes `event_log` rows older than configured days |
@@ -250,7 +250,7 @@ Events are emitted **after** the database transaction commits to keep them consi
 3. **Idempotency check** — if `local_uid` already exists, return `RecordResult.Duplicate` with the existing record id.
 4. **Anti-cheat** — if `map_minimum_time` exists for the map and the submitted time is below it, return `RecordResult.Rejected`.
 5. **Insert** — create `map_record` row with a UUIDv7 id and `leaderboard_pending = true`. Personal bests and world records are not updated yet.
-6. **Replay check** — when the replay finishes uploading, decompress it and require KRP v1 structure plus a header match (SteamID, map, checkpoints, gochecks). Frame contents are not inspected.
+6. **Replay check** — when the replay finishes uploading, decompress it and require KRP v1 or v2 structure plus a header match (SteamID, map, checkpoints, gochecks). Frame contents are not inspected.
 7. **Leaderboard update** — only after that check passes. If **`gochecks == 0`**, upsert `best_pro_record` and possibly `world_record` (`pro`); otherwise upsert `best_nub_record` and possibly `world_record` (`nub`). A run never updates both categories. Then emit `KzEvent.NewRecord` and optionally `KzEvent.NewWorldRecord`, and write the audit log.
 8. **Flag** — if the replay does not decode or the header does not match, set `flagged` and `flag_reason`, clear `leaderboard_pending`, and do not apply PB/WR updates.
 
@@ -273,7 +273,7 @@ Replays are uploaded as a sequence of binary WebSocket frames, each containing a
 | 80 | 4 B | total chunk count |
 | 84 | 4 B | padding |
 
-`ReplayService` validates each chunk's CRC32, assembles them in memory (with per-server concurrency, TTL, and max-byte caps), and verifies the ZSTD magic bytes (`0x28 0xB5 0x2F 0xFD`). `KrpReplayValidator` decompresses the body (100 MiB cap), checks KRP v1 structure, and compares header identity to the submitted run. Each completed upload stages a unique object under `replays/{record_uuid}/{attempt_uuid}.krpz`. PostgreSQL commits the winning key with the ranking or flag outcome. Flagged evidence is retained outside the top 10. Each in-flight upload is bound to the `server_id` that started it.
+`ReplayService` validates each chunk's CRC32, assembles them in memory (with per-server concurrency, TTL, and max-byte caps), and verifies the ZSTD magic bytes (`0x28 0xB5 0x2F 0xFD`). `KrpReplayValidator` decompresses the body (100 MiB cap), checks the version-specific frame width and section lengths, and compares header identity to the submitted run. Each completed upload stages a unique object under `replays/{record_uuid}/{attempt_uuid}.krpz`. PostgreSQL commits the winning key with the ranking or flag outcome. Flagged evidence is retained outside the top 10. Each in-flight upload is bound to the `server_id` that started it.
 
 **Top-10 retention:** the API retains unflagged replays for the ten fastest player bests in each map and category, ordered by time and then SteamID as in `COURSE_TOP`. The current WR replay is also retained if a tie places its holder outside those ten. Pruning rechecks each candidate under the map's leaderboard lock before deleting its object and clearing the key. Flagged evidence stays available for review until an admin deletes the record. A historical run promoted after its replay was pruned can have an unavailable replay.
 

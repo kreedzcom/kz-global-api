@@ -11,7 +11,7 @@ data class ReplayIdentity(
 )
 
 sealed class KrpValidation {
-    data object Accepted : KrpValidation()
+    data class Accepted(val communityName: String?) : KrpValidation()
 
     data class Rejected(val reason: String) : KrpValidation()
 }
@@ -30,14 +30,15 @@ object KrpRejectReason {
 }
 
 /**
- * Structural check of a compressed KRP v1 replay. Confirms the file layout and that the
+ * Structural check of a compressed KRP v1 or v2 replay. Confirms the file layout and that the
  * header identifies the same player, map, and checkpoint counts as the submitted run.
  * Frame bytes are not reconstructed.
  */
 object KrpReplayValidator {
 
     private const val HEADER_SIZE = 256
-    private const val FRAME_SIZE = 112
+    private const val COMMUNITY_OFFSET = 189
+    private const val COMMUNITY_LENGTH = 24
     private const val MASK_BLOCKS = 2
     private const val FRAME_EVENT = 0
     private const val FRAME_DELTA = 1
@@ -45,7 +46,6 @@ object KrpReplayValidator {
     private const val MAX_DECOMPRESSED_BYTES = 100L * 1024 * 1024
 
     private const val MAGIC = 0x4B52502146494C45L
-    private const val VERSION = 1L
 
     private const val STEAM_ID_OFFSET = 48
     private const val STEAM_ID_LENGTH = 35
@@ -93,8 +93,10 @@ object KrpReplayValidator {
         if (magic != MAGIC) {
             return KrpRejectReason.MAGIC
         }
-        if (readLongLE(body, 8) != VERSION) {
-            return KrpRejectReason.VERSION
+        val frameSize = when (readLongLE(body, 8)) {
+            1L -> 112
+            2L -> 124
+            else -> return KrpRejectReason.VERSION
         }
 
         val sizeTypes = readUIntLE(body, SIZE_TYPES_OFFSET)
@@ -113,7 +115,7 @@ object KrpReplayValidator {
         if (sizeTypes == 0L || body[HEADER_SIZE].toInt() != FRAME_KEYFRAME) {
             return KrpRejectReason.SECTIONS
         }
-        return checkSections(body, sizeTypes, sizeFlags, sizeData, sizeEvents, frameCount)
+        return checkSections(body, sizeTypes, sizeFlags, sizeData, sizeEvents, frameCount, frameSize)
     }
 
     private fun checkSections(
@@ -123,6 +125,7 @@ object KrpReplayValidator {
         sizeData: Long,
         sizeEvents: Long,
         frameCount: Long,
+        frameSize: Int,
     ): String? {
         val typesAt = HEADER_SIZE
         val flagsAt = typesAt + sizeTypes.toInt()
@@ -138,7 +141,7 @@ object KrpReplayValidator {
                     if (rows >= frameCount) {
                         return KrpRejectReason.SECTIONS
                     }
-                    dataBytes += bitsInFrame(body, flagsAt, blockStream, rows)
+                    dataBytes += bitsInFrame(body, flagsAt, blockStream, rows, frameSize)
                     rows++
                 }
                 else -> return KrpRejectReason.SECTIONS
@@ -150,11 +153,11 @@ object KrpReplayValidator {
         return null
     }
 
-    private fun bitsInFrame(body: ByteArray, flagsAt: Int, blockStream: Int, row: Long): Int {
+    private fun bitsInFrame(body: ByteArray, flagsAt: Int, blockStream: Int, row: Long, frameSize: Int): Int {
         var count = 0
         for (block in 0 until MASK_BLOCKS) {
             val value = readLongLE(body, flagsAt + block * blockStream + (row * 8).toInt())
-            val mask = if (block == 0) -1L else (1L shl (FRAME_SIZE - 64)) - 1
+            val mask = if (block == 0) -1L else (1L shl (frameSize - 64)) - 1
             count += (value and mask).countOneBits()
         }
         return count
@@ -177,7 +180,19 @@ object KrpReplayValidator {
         if (gochecks != identity.gochecks.toLong()) {
             return KrpValidation.Rejected(KrpRejectReason.GOCHECKS)
         }
-        return KrpValidation.Accepted
+        return KrpValidation.Accepted(if (readLongLE(body, 8) == 2L) communityName(body) else null)
+    }
+
+    private fun communityName(body: ByteArray): String? {
+        val end = (COMMUNITY_OFFSET until COMMUNITY_OFFSET + COMMUNITY_LENGTH).firstOrNull { body[it] == 0.toByte() }
+            ?: return null
+        val name = try {
+            body.decodeToString(COMMUNITY_OFFSET, end, throwOnInvalidSequence = true)
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            return null
+        }
+        if (name.any(Char::isISOControl)) return null
+        return name.trim().ifEmpty { null }
     }
 
     private fun cString(body: ByteArray, offset: Int, length: Int): String {

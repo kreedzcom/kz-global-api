@@ -131,17 +131,18 @@ class ReplayServiceDbTest {
         val firstKey = service.stageReplay(recordId, ByteArray(10))
         val secondKey = service.stageReplay(recordId, ByteArray(10))
 
-        val first = service.attachReplay(recordId, firstKey, flagged = false)
-        val second = service.attachReplay(recordId, secondKey, flagged = false)
+        val first = service.attachReplay(recordId, firstKey, flagged = false, communityName = "First")
+        val second = service.attachReplay(recordId, secondKey, flagged = false, communityName = "Second")
 
         assertTrue(first)
         assertFalse(second)
-        val savedKey = transaction {
+        val saved = transaction {
             MapRecordsTable.selectAll()
                 .where { MapRecordsTable.id eq recordId }
-                .single()[MapRecordsTable.replayR2Key]
+                .single()
         }
-        assertEquals(firstKey, savedKey)
+        assertEquals(firstKey, saved[MapRecordsTable.replayR2Key])
+        assertEquals("First", saved[MapRecordsTable.communityName])
     }
 
     // ─── getPresignedUrl ─────────────────────────────────────────────────────
@@ -432,6 +433,7 @@ class ReplayServiceDbTest {
             }
             MapRecordsTable.update({ MapRecordsTable.id eq outsideId }) {
                 it[replayR2Key] = "replays/$outsideId.krpz"
+                it[communityName] = "KZ Club"
             }
         }
 
@@ -442,7 +444,9 @@ class ReplayServiceDbTest {
             topIds.forEach { id ->
                 assertEquals("replays/$id.krpz", MapRecordsTable.selectAll().where { MapRecordsTable.id eq id }.single()[MapRecordsTable.replayR2Key])
             }
-            assertNull(MapRecordsTable.selectAll().where { MapRecordsTable.id eq outsideId }.single()[MapRecordsTable.replayR2Key])
+            val outside = MapRecordsTable.selectAll().where { MapRecordsTable.id eq outsideId }.single()
+            assertNull(outside[MapRecordsTable.replayR2Key])
+            assertEquals("KZ Club", outside[MapRecordsTable.communityName])
         }
     }
 

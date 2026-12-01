@@ -30,6 +30,20 @@ data class RankedRun(
 )
 
 @Serializable
+data class RecordDetail(
+    val id: String,
+    val map: String,
+    val category: String,
+    val steamid: String,
+    val nickname: String,
+    @SerialName("time_ms") val timeMs: Long,
+    val checkpoints: Int,
+    val gochecks: Int,
+    @SerialName("has_replay") val hasReplay: Boolean,
+    @SerialName("community_name") val communityName: String?,
+)
+
+@Serializable
 data class RankedOverview(
     @SerialName("ranked_maps") val rankedMaps: Long,
     @SerialName("ranked_players") val rankedPlayers: Long,
@@ -147,10 +161,14 @@ class PublicRankings {
             .limit(count).map { run(it, categoryOf(it)) }
     }
 
-    suspend fun record(id: Uuid): RankedRun? = read {
-        (runs innerJoin players).select(runFields())
+    suspend fun record(id: Uuid): RecordDetail? = read {
+        (runs innerJoin players).select(runFields() + runs.communityName)
             .where { (runs.id eq id) and runs.leaderboardEligible() }
-            .singleOrNull()?.let { run(it, categoryOf(it)) }
+            .singleOrNull()?.let { row ->
+                val run = run(row, categoryOf(row))
+                RecordDetail(run.id, run.map, run.category, run.steamid, run.nickname, run.timeMs,
+                    run.checkpoints, run.gochecks, run.hasReplay, row[runs.communityName])
+            }
     }
 
     suspend fun replayKey(id: Uuid): String? = read {

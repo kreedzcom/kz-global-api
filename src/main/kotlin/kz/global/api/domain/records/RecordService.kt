@@ -91,7 +91,7 @@ class RecordService(
         return txResult as RecordResult
     }
 
-    suspend fun finalizePendingLeaderboard(recordId: Uuid, stagedReplayKey: String): Boolean = withContext(ioDispatcher) {
+    suspend fun finalizePendingLeaderboard(recordId: Uuid, stagedReplayKey: String, communityName: String? = null): Boolean = withContext(ioDispatcher) {
         val finalized = suspendTransaction {
             if (!lockActiveRecordServer(recordId)) return@suspendTransaction null
             if (!lockRecordMap(recordId)) return@suspendTransaction null
@@ -118,6 +118,7 @@ class RecordService(
             MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                 it[leaderboardPending] = false
                 it[replayR2Key] = stagedReplayKey
+                it[MapRecordsTable.communityName] = communityName
             }
 
             if (isWrNub || isWrPro) metrics.worldRecords.increment()

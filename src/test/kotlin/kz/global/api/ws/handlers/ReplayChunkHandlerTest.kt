@@ -248,18 +248,16 @@ class ReplayChunkHandlerTest {
         )
         val recordId = insertRecord(serverId, "kz_pending", "uid-pending-lb", leaderboardPending = true)
         val (session, sent) = mockSession(serverId)
-        val payload = replayFor("kz_pending")
+        val payload = KrpFixtures.compress(steamid, "kz_pending", 0, 0, version = 2L, community = "KZ Club".encodeToByteArray())
 
         pendingHandler.handle(session, ReplayServiceTest.buildChunk("uid-pending-lb", payload, 0, 1))
 
         assertTrue(sent().single().data.jsonObject["status"]!!.jsonPrimitive.boolean)
         assertTrue(sent().single().data.jsonObject["playable"]!!.jsonPrimitive.boolean)
         transaction {
-            assertFalse(
-                MapRecordsTable.selectAll()
-                    .where { MapRecordsTable.id eq recordId }
-                    .single()[MapRecordsTable.leaderboardPending],
-            )
+            val row = MapRecordsTable.selectAll().where { MapRecordsTable.id eq recordId }.single()
+            assertFalse(row[MapRecordsTable.leaderboardPending])
+            assertEquals("KZ Club", row[MapRecordsTable.communityName])
             assertEquals(1, BestProRecordsTable.selectAll().count())
         }
     }
