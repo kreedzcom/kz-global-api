@@ -16,7 +16,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.text.Charsets
 import kotlin.time.Clock
+import kotlin.time.Instant
 import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
@@ -407,27 +409,52 @@ class ReplayService(
 
         val candidates = withContext(ioDispatcher) {
             suspendTransaction {
-                MapRecordsTable
-                    .leftJoin(WorldRecordsTable, { MapRecordsTable.id }, { WorldRecordsTable.recordId })
-                    .select(MapRecordsTable.id, MapRecordsTable.replayR2Key)
-                    .where {
-                        MapRecordsTable.replayR2Key.isNotNull() and
-                            (MapRecordsTable.flagged eq false) and
-                            (MapRecordsTable.createdAt less cutoff) and
-                            WorldRecordsTable.recordId.isNull()
-                    }
-                    .map { row -> row[MapRecordsTable.id] to row[MapRecordsTable.replayR2Key]!! }
-                    .distinctBy { it.first }
+                oldReplayCandidates(cutoff).map { row ->
+                    row[MapRecordsTable.id] to row[MapRecordsTable.replayR2Key]!!
+                }
             }
         }
 
         var deleted = 0
-        candidates.forEach { (_, r2Key) ->
-            runCatching { r2Client.delete(r2Key) }.onSuccess { deleted++ }
-                .onFailure { log.warn("Failed to delete replay {}: {}", r2Key, it.message) }
+        for ((recordId, r2Key) in candidates) {
+            try {
+                val removed = withContext(ioDispatcher) {
+                    suspendTransaction {
+                        maxAttempts = 1
+                        if (!lockRecordMap(recordId)) return@suspendTransaction false
+                        val stillExpired = oldReplayCandidates(cutoff)
+                            .andWhere { (MapRecordsTable.id eq recordId) and (MapRecordsTable.replayR2Key eq r2Key) }
+                            .limit(1).any()
+                        if (!stillExpired) return@suspendTransaction false
+
+                        if (withTimeoutOrNull(3.seconds) { r2Client.delete(r2Key); true } != true) {
+                            log.warn("Timed out deleting expired replay {}", r2Key)
+                            return@suspendTransaction false
+                        }
+                        MapRecordsTable.update({ (MapRecordsTable.id eq recordId) and (MapRecordsTable.replayR2Key eq r2Key) }) {
+                            it[replayR2Key] = null
+                        } == 1
+                    }
+                }
+                if (removed) deleted++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("Failed to remove expired replay {}", r2Key, e)
+            }
         }
         log.info("Replay GC complete: deleted {} replays", deleted)
     }
+
+    private fun oldReplayCandidates(cutoff: Instant) = MapRecordsTable
+        .leftJoin(WorldRecordsTable, { MapRecordsTable.id }, { WorldRecordsTable.recordId })
+        .select(MapRecordsTable.id, MapRecordsTable.replayR2Key)
+        .where {
+            MapRecordsTable.replayR2Key.isNotNull() and
+                (MapRecordsTable.flagged eq false) and
+                (MapRecordsTable.createdAt less cutoff) and
+                WorldRecordsTable.recordId.isNull()
+        }
 
     private fun readUInt32LE(buf: ByteArray, offset: Int): Long =
         (buf[offset].toLong() and 0xFF) or

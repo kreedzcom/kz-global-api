@@ -2,6 +2,8 @@
 
 Public pages use the world record primary key for map/category order. Migration V8 indexes each personal-best table by map and record ID and indexes runs by map, time and SteamID for per-map ordering.
 
+Migration V11 adds indexes for recent replays by eligibility flags, submission time, and run ID. The second index starts with the map name for exact-map filtering.
+
 PostgreSQL in production. Flyway manages all migrations from `src/main/resources/db/migration/`.  
 H2 (PostgreSQL compatibility mode) is used in tests — see `TestDatabase` in `src/test`.
 

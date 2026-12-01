@@ -24,6 +24,7 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class PublicRoutesTest {
@@ -48,7 +49,7 @@ class PublicRoutesTest {
     }
 
     private fun seed(map: String, player: Int, category: String = "pro", wr: Boolean = true,
-                     pending: Boolean = false): Uuid = transaction {
+                     pending: Boolean = false, best: Boolean = true): Uuid = transaction {
         val runId = uuidV7()
         val sid = "STEAM_0:0:$player"
         MapsTable.insertIgnore { it[name] = map }
@@ -66,10 +67,12 @@ class PublicRoutesTest {
             it[replayR2Key] = "replays/$runId.krpz"
             it[leaderboardPending] = pending
         }
-        if (category == "pro") BestProRecordsTable.insert {
-            it[playerSteamid] = sid; it[mapName] = map; it[recordId] = runId
-        } else BestNubRecordsTable.insert {
-            it[playerSteamid] = sid; it[mapName] = map; it[recordId] = runId
+        if (best) {
+            if (category == "pro") BestProRecordsTable.insert {
+                it[playerSteamid] = sid; it[mapName] = map; it[recordId] = runId
+            } else BestNubRecordsTable.insert {
+                it[playerSteamid] = sid; it[mapName] = map; it[recordId] = runId
+            }
         }
         if (wr) WorldRecordsTable.insert {
             it[mapName] = map
@@ -122,6 +125,8 @@ class PublicRoutesTest {
         assertEquals(setOf("parameters", "schemas", "responses"), components.keys)
         val fields = mapOf(
             "Run" to setOf("id", "map", "category", "steamid", "nickname", "time_ms", "checkpoints", "gochecks", "has_replay"),
+            "ReplayRun" to setOf("id", "map", "category", "steamid", "nickname", "time_ms", "checkpoints", "gochecks", "has_replay", "submitted_at"),
+            "ReplayPage" to setOf("items", "next_cursor"),
             "RankedMap" to setOf("name"),
             "RankedPlayer" to setOf("steamid", "nickname"),
             "RankedOverview" to setOf("ranked_maps", "ranked_players", "world_records", "world_record_replays"),
@@ -155,6 +160,93 @@ class PublicRoutesTest {
             val allowed = options.headers[HttpHeaders.Allow]!!.lowercase().split(", ").toSet()
             assertEquals(operations.jsonObject.keys, allowed, template)
         }
+    }
+
+    @Test
+    fun `recent replays include eligible non-best runs and exclude unavailable replays`() = testApplication {
+        val older = seed("kz_replay", 1)
+        val recent = seed("kz_replay", 2, wr = false, best = false)
+        val flagged = seed("kz_replay", 3, wr = false)
+        val expired = seed("kz_replay", 4, wr = false)
+        seed("kz_replay", 5, wr = false, pending = true)
+        val submitted = Instant.parse("2026-10-24T11:00:00Z")
+        transaction {
+            MapRecordsTable.update({ MapRecordsTable.id eq older }) { it[createdAt] = Instant.parse("2026-10-24T10:00:00Z") }
+            MapRecordsTable.update({ MapRecordsTable.id eq recent }) { it[createdAt] = submitted }
+            MapRecordsTable.update({ MapRecordsTable.id eq flagged }) { it[MapRecordsTable.flagged] = true }
+            MapRecordsTable.update({ MapRecordsTable.id eq expired }) { it[replayR2Key] = null }
+        }
+        val storage = mockk<R2Client>()
+        coEvery { storage.presignedGetUrl("replays/$recent.krpz", 5.minutes) } returns "https://storage.example/recent"
+        setupAdminRoutes(r2Client = storage)
+        val raw = createClient { followRedirects = false }
+
+        val feed = client.get("/v1/replays")
+        val rows = feed.json().getValue("items").jsonArray.map { it.jsonObject }
+        val download = raw.get("/v1/records/${rows.first().getValue("id").jsonPrimitive.content}/replay")
+        val missing = client.get("/v1/records/$expired/replay")
+
+        assertEquals(HttpStatusCode.OK, feed.status)
+        assertEquals("public, max-age=15", feed.headers[HttpHeaders.CacheControl])
+        assertEquals(listOf(recent, older).map(Uuid::toString), rows.map { it.getValue("id").jsonPrimitive.content })
+        assertEquals(submitted.toString(), rows.first().getValue("submitted_at").jsonPrimitive.content)
+        assertEquals(HttpStatusCode.TemporaryRedirect, download.status)
+        assertEquals("https://storage.example/recent", download.headers[HttpHeaders.Location])
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+    }
+
+    @Test
+    fun `best only replays select the newest current Best Time across categories`() = testApplication {
+        setupAdminRoutes()
+        val pro = seed("kz_featured", 1)
+        val nub = seed("kz_featured", 2, "nub")
+        val newerNonBest = seed("kz_featured", 3, "nub", wr = false)
+        transaction {
+            listOf(pro, nub, newerNonBest).forEachIndexed { index, recordId ->
+                val submitted = Instant.parse("2026-10-24T11:00:0${index}Z")
+                MapRecordsTable.update({ MapRecordsTable.id eq recordId }) { it[createdAt] = submitted }
+            }
+        }
+
+        val first = client.get("/v1/replays?best_only=true&limit=1")
+        val nextLink = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
+        val second = client.get(nextLink)
+        val wrongScope = client.get(nextLink.replace("best_only=true&", ""))
+        val onlyPro = client.get("/v1/replays?map=kz_featured&category=pro&best_only=true")
+        val invalid = client.get("/v1/replays?best_only=yes")
+
+        assertEquals(nub.toString(), first.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(pro.toString(), second.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(onlyPro.json()["items"], second.json()["items"])
+        assertContains(nextLink, "best_only=true")
+        assertEquals(HttpStatusCode.BadRequest, wrongScope.status)
+        assertEquals(HttpStatusCode.BadRequest, invalid.status)
+    }
+
+    @Test
+    fun `recent replay cursors preserve exact map and category across timestamp ties`() = testApplication {
+        setupAdminRoutes()
+        val tied = listOf(seed("kz_tie", 1, "nub"), seed("kz_tie", 2, "nub", wr = false))
+        seed("kz_tie", 3, "pro")
+        seed("kz_other", 4, "nub")
+        transaction {
+            for (recordId in tied)
+                MapRecordsTable.update({ MapRecordsTable.id eq recordId }) { it[createdAt] = Instant.parse("2026-10-24T11:00:00.123456Z") }
+        }
+
+        val first = client.get("/v1/replays?category=nub&map=kz_tie&limit=1")
+        val nextLink = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
+        val next = client.get(nextLink).json()
+        val firstPage = first.json()
+        val cursor = firstPage.getValue("next_cursor").jsonPrimitive.content
+        val wrongScope = client.get("/v1/replays?category=pro&map=kz_tie&limit=1&cursor=$cursor")
+
+        assertContains(nextLink, "category=nub")
+        assertContains(nextLink, "map=kz_tie")
+        val ids = listOf(firstPage, next).map { it.getValue("items").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content }
+        assertEquals(tied.map(Uuid::toString).sortedDescending(), ids)
+        assertEquals(JsonNull, next["next_cursor"])
+        assertEquals(HttpStatusCode.BadRequest, wrongScope.status)
     }
 
     @Test
@@ -293,7 +385,7 @@ class PublicRoutesTest {
 
         assertEquals(schemas["Run"]!!.jsonObject["properties"]!!.jsonObject.keys, run.keys)
         assertEquals(
-            setOf("/v1/maps", "/v1/world-records", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay",
+            setOf("/v1/maps", "/v1/world-records", "/v1/replays", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay",
                 "/v1/players", "/v1/players/{steamid}/personal-bests", "/v1/records/{id}", "/v1/records/{id}/replay", "/v1/overview"),
             contract["paths"]!!.jsonObject.keys,
         )

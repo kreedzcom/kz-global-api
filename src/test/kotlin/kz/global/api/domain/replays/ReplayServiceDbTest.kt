@@ -336,6 +336,25 @@ class ReplayServiceDbTest {
         service.gcOldReplays(daysOld = 90)
 
         assertEquals(listOf(r2Key), r2.deleteCalls)
+        assertNull(transaction {
+            MapRecordsTable.selectAll().where { MapRecordsTable.id eq oldRecord }.single()[MapRecordsTable.replayR2Key]
+        })
+    }
+
+    @Test
+    fun `gcOldReplays leaves the replay reference when object deletion fails`() = runTest {
+        val oldRecord = insertRecord("kz_gc_failure", "uid-gc-failure")
+        val r2Key = "replays/$oldRecord.krpz"
+        backdateRecord(oldRecord, 100)
+        transaction { MapRecordsTable.update({ MapRecordsTable.id eq oldRecord }) { it[replayR2Key] = r2Key } }
+        r2.failDeletes = true
+
+        service.gcOldReplays(daysOld = 90)
+
+        assertEquals(listOf(r2Key), r2.deleteCalls)
+        assertEquals(r2Key, transaction {
+            MapRecordsTable.selectAll().where { MapRecordsTable.id eq oldRecord }.single()[MapRecordsTable.replayR2Key]
+        })
     }
 
     @Test

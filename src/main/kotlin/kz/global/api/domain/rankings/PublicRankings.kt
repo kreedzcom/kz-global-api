@@ -8,6 +8,7 @@ import kz.global.api.db.tables.*
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 @Serializable
@@ -27,6 +28,7 @@ data class RankedRun(
     val checkpoints: Int,
     val gochecks: Int,
     @SerialName("has_replay") val hasReplay: Boolean,
+    @SerialName("submitted_at") val submittedAt: String? = null,
 )
 
 @Serializable
@@ -98,6 +100,31 @@ class PublicRankings {
             }
             .orderBy(wr.mapName to SortOrder.ASC, wr.category to SortOrder.ASC)
             .limit(count).map { run(it, it[wr.category]) }
+    }
+
+    suspend fun recentReplays(
+        map: String?, category: String?, after: List<String>, count: Int, bestOnly: Boolean,
+    ): List<RankedRun> = read {
+        val source = if (bestOnly) wr innerJoin runs innerJoin players else runs innerJoin players
+        val mapColumn = if (bestOnly) wr.mapName else runs.mapName
+        source.select(runFields() + runs.createdAt)
+            .where { runs.leaderboardEligible() and runs.replayR2Key.isNotNull() }
+            .apply {
+                if (map != null) andWhere { mapColumn eq map }
+                if (category != null) andWhere {
+                    if (bestOnly) wr.category eq category
+                    else if (category == "pro") runs.gochecks eq 0
+                    else runs.gochecks greater 0
+                }
+                if (after.isNotEmpty()) andWhere {
+                    val submittedAt = Instant.parse(after[0])
+                    (runs.createdAt less submittedAt) or
+                        ((runs.createdAt eq submittedAt) and (runs.id less Uuid.parse(after[1])))
+                }
+            }
+            .orderBy(runs.createdAt to SortOrder.DESC, runs.id to SortOrder.DESC)
+            .limit(count)
+            .map { run(it, categoryOf(it), it[runs.createdAt].toString()) }
     }
 
     suspend fun leaderboard(map: String, category: String, after: List<String>, count: Int): List<RankedRun>? = read {
@@ -182,9 +209,9 @@ class PublicRankings {
     private fun runFields() = listOf(runs.id, runs.mapName, runs.playerSteamid, players.lastNickname,
         runs.timeMs, runs.checkpoints, runs.gochecks, runs.replayR2Key)
 
-    private fun run(row: ResultRow, category: String) = RankedRun(
+    private fun run(row: ResultRow, category: String, submittedAt: String? = null) = RankedRun(
         row[runs.id].toString(), row[runs.mapName], category, row[runs.playerSteamid],
         row[players.lastNickname], row[runs.timeMs], row[runs.checkpoints], row[runs.gochecks],
-        row[runs.replayR2Key] != null,
+        row[runs.replayR2Key] != null, submittedAt,
     )
 }

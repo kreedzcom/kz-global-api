@@ -6,12 +6,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kz.global.api.security.WsPayloadValidator
 import java.util.Base64
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 internal enum class PublicResource {
-    MAPS, WORLD_RECORDS, LEADERBOARD, REPLAY, PLAYERS, PERSONAL_BESTS, RECORD, RECORD_REPLAY, OVERVIEW;
+    MAPS, WORLD_RECORDS, LEADERBOARD, REPLAY, REPLAYS, PLAYERS, PERSONAL_BESTS, RECORD, RECORD_REPLAY, OVERVIEW;
 
     val isReplay get() = this == REPLAY || this == RECORD_REPLAY
+    val acceptsMapFilter get() = this == WORLD_RECORDS || this == REPLAYS
 }
 
 internal class InvalidPublicQuery(message: String) : RuntimeException(message)
@@ -23,12 +25,14 @@ internal data class PublicQuery(
     val limit: Int,
     val after: List<String>,
     val replaysOnly: Boolean = false,
+    val bestOnly: Boolean = false,
 ) {
     private val scope get() = buildList {
         add(resource.name)
         add(subject.orEmpty())
         add(category.orEmpty())
         if (replaysOnly) add("has_replay")
+        if (bestOnly) add("best_only")
     }
 
     fun cursor(keys: List<String>): String = Base64.getUrlEncoder().withoutPadding()
@@ -36,9 +40,9 @@ internal data class PublicQuery(
 
     companion object {
         fun parse(resource: PublicResource, pathSubject: String?, parameters: Parameters): PublicQuery {
-            val subject = if (resource == PublicResource.WORLD_RECORDS) parameters["map"] else pathSubject
+            val subject = if (resource.acceptsMapFilter) parameters["map"] else pathSubject
             when (resource) {
-                PublicResource.LEADERBOARD, PublicResource.REPLAY, PublicResource.WORLD_RECORDS ->
+                PublicResource.LEADERBOARD, PublicResource.REPLAY, PublicResource.WORLD_RECORDS, PublicResource.REPLAYS ->
                     if (subject != null && WsPayloadValidator.validateMapName(subject) != null) invalid("Invalid map name")
                 PublicResource.PERSONAL_BESTS ->
                     if (subject == null || WsPayloadValidator.validateSteamId(subject) != null) invalid("Invalid SteamID")
@@ -49,6 +53,7 @@ internal data class PublicQuery(
             val allowed = when (resource) {
                 PublicResource.MAPS, PublicResource.PLAYERS -> setOf("limit", "cursor")
                 PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay")
+                PublicResource.REPLAYS -> setOf("limit", "cursor", "category", "map", "best_only")
                 PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
                 PublicResource.REPLAY -> setOf("category")
                 else -> setOf("limit", "cursor", "category")
@@ -63,7 +68,10 @@ internal data class PublicQuery(
             val replaysOnly = parameters["has_replay"]?.let {
                 it.toBooleanStrictOrNull() ?: invalid("has_replay must be true or false")
             } ?: false
-            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly)
+            val bestOnly = parameters["best_only"]?.let {
+                it.toBooleanStrictOrNull() ?: invalid("best_only must be true or false")
+            } ?: false
+            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly)
             val token = parameters["cursor"] ?: return query
             if (token.length !in 1..2048) invalid("Invalid cursor")
             val parts = try {
@@ -79,6 +87,8 @@ internal data class PublicQuery(
                     keys[1] in setOf("pro", "nub") && (category == null || category == keys[1])
                 PublicResource.LEADERBOARD -> keys.size == 2 && keys[0].toLongOrNull() != null &&
                     keys[1].length in 1..32
+                PublicResource.REPLAYS -> keys.size == 2 && keys[0].getOrNull(4) == '-' &&
+                    runCatching { Instant.parse(keys[0]); Uuid.parse(keys[1]) }.isSuccess
                 PublicResource.REPLAY, PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> false
             }
             if (!valid || parts.take(query.scope.size) != query.scope) invalid("Invalid cursor")

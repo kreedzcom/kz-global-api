@@ -10,10 +10,45 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Tag
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 @Tag("postgres")
 class PostgresMigrationTest {
+
+    @Test
+    fun `recent replay indexes exist on fresh and upgraded schemas`() {
+        val url = checkNotNull(System.getenv("KZ_TEST_POSTGRES_URL"))
+        val user = checkNotNull(System.getenv("KZ_TEST_POSTGRES_USER"))
+        val password = checkNotNull(System.getenv("KZ_TEST_POSTGRES_PASSWORD"))
+
+        for (upgrade in listOf(false, true)) {
+            val schema = "replays_${Uuid.random().toHexString()}"
+            val schemaUrl = url + (if ('?' in url) "&" else "?") + "currentSchema=$schema"
+            val flyway = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+                .cleanDisabled(false).load()
+            try {
+                if (upgrade) {
+                    Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+                        .target("10").load().migrate()
+                }
+
+                flyway.migrate()
+                val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
+
+                assertEquals("11", flyway.info().current().version.version)
+                transaction(database) {
+                    exec("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'map_record'") { rows ->
+                        val indexes = buildSet { while (rows.next()) add(rows.getString(1)) }
+                        assertTrue("idx_map_record_recent_replays" in indexes)
+                        assertTrue("idx_map_record_recent_replays_by_map" in indexes)
+                    }
+                }
+            } finally {
+                flyway.clean()
+            }
+        }
+    }
 
     @Test
     fun `upgrade from the original V2 keeps records and allows the same uid on another server`() {

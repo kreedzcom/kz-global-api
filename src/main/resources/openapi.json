@@ -396,6 +396,208 @@
         }
       }
     },
+    "/v1/replays": {
+      "get": {
+        "summary": "List eligible runs with retained replays, newest first",
+        "operationId": "getRecentReplays",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/bestOnly"
+          },
+          {
+            "$ref": "#/components/parameters/exactMap"
+          },
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        },
+        "description": "Includes eligible runs regardless of leaderboard position by default. Set best_only=true to list only current Best Times. Order is submission time descending, then run ID descending."
+      },
+      "head": {
+        "summary": "List eligible runs with retained replays, newest first",
+        "operationId": "headRecentReplays",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/bestOnly"
+          },
+          {
+            "$ref": "#/components/parameters/exactMap"
+          },
+          {
+            "$ref": "#/components/parameters/category"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/validator"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked collection page.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Representation matches the validator.",
+            "headers": {
+              "ETag": {
+                "description": "Validator for the representation.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Next page when present, with rel=\"next\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Public, with at most 15 seconds of freshness.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/Method"
+          },
+          "429": {
+            "description": "Edge per-client rate limit exceeded."
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "options": {
+        "summary": "Read supported methods and CORS policy",
+        "operationId": "optionsRecentReplays",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Supported methods.",
+            "headers": {
+              "Allow": {
+                "description": "Allowed methods.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/maps/{map}/leaderboard": {
       "get": {
         "summary": "List personal bests by time then SteamID",
@@ -1416,6 +1618,16 @@
           "default": 25
         }
       },
+      "bestOnly": {
+        "name": "best_only",
+        "in": "query",
+        "required": false,
+        "description": "Return only replays of current Best Times when true.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
+      },
       "cursor": {
         "name": "cursor",
         "in": "query",
@@ -1619,6 +1831,84 @@
           "has_replay": {
             "type": "boolean",
             "description": "A retained replay was associated with the run when read."
+          }
+        }
+      },
+      "ReplayRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "map",
+          "category",
+          "steamid",
+          "nickname",
+          "time_ms",
+          "checkpoints",
+          "gochecks",
+          "has_replay",
+          "submitted_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "map": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "pro",
+              "nub"
+            ]
+          },
+          "steamid": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "time_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "checkpoints": {
+            "type": "integer"
+          },
+          "gochecks": {
+            "type": "integer"
+          },
+          "has_replay": {
+            "type": "boolean",
+            "description": "A retained replay was associated with the run when read.",
+            "const": true
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC time at which the Global API received the run."
+          }
+        }
+      },
+      "ReplayPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplayRun"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

@@ -5,6 +5,7 @@ Use HTTPS on the deployment's API hostname. Browser clients can issue credential
 - `GET /v1/overview` returns aggregate counts for ranked maps, ranked players, current world records, and current world records with a retained replay. The counts can be cached for up to five minutes.
 - `GET /v1/maps` lists ranked maps by name.
 - `GET /v1/world-records` lists current records by map name and category. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only world records with an associated replay.
+- `GET /v1/replays` lists eligible runs with retained replays, including runs outside the current best-time tables. Filter by `category` or an exact `map` name. Set `best_only=true` to limit the feed to current Best Times. Each item includes `submitted_at` in UTC. Results sort newest first by submission time, then by run ID descending. Use `/v1/records/{id}/replay` to watch a specific run.
 - `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.
 - `GET /v1/maps/{map}/replay` redirects to the current WR's compressed KRP file using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
 
@@ -18,7 +19,7 @@ Map-specific resources default to `pro`. Map names are case-sensitive. A missing
 
 ## Reading collections
 
-Each page contains `items` and `next_cursor`. Follow the relative URL in the HTTP `Link` header with `rel="next"`, or submit `next_cursor` as `cursor` using the same resource and category. The last page has a null cursor. The default page size is 25 and the maximum is 100. Rankings can change between pages.
+Each page contains `items` and `next_cursor`. Follow the relative URL in the HTTP `Link` header with `rel="next"`, or submit `next_cursor` as `cursor` using the same resource and filters. The last page has a null cursor. The default page size is 25 and the maximum is 100. Rankings can change between pages.
 
 Successful pages have an ETag and permit up to 15 seconds of caching. Send `If-None-Match` on a later GET to receive 304 when the representation matches. HEAD returns collection metadata. OPTIONS lists the supported methods. Signed redirects and application errors use `Cache-Control: no-store`.
 
