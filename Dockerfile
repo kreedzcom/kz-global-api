@@ -4,22 +4,17 @@ COPY . .
 RUN chmod +x gradlew && ./gradlew buildFatJar --no-daemon
 
 # Load the bundled decoder from the image so /tmp can stay mounted noexec.
-RUN set -eu; \
-    arch="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *os\.arch = //p')"; \
-    archive=/app/build/libs/kz-global-api.jar; \
-    library="$(jar tf "$archive" | grep -E "^linux/$arch/libzstd-jni-[^/]+\.so$")"; \
-    jar xf "$archive" "$library"; \
-    mv "$library" /app/libzstd-jni.so
+RUN arch="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *os\.arch = //p')" \
+    && jar xf build/libs/kz-global-api.jar "linux/$arch/" \
+    && mv "linux/$arch"/libzstd-jni-*.so libzstd-jni.so
 
-FROM eclipse-temurin:25-jre-noble
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system kzapi \
-    && useradd --system --gid kzapi --no-create-home --shell /usr/sbin/nologin kzapi
+FROM eclipse-temurin:25-jre-alpine
+RUN apk add --no-cache curl \
+    && addgroup -S kzapi && adduser -S -G kzapi kzapi
 WORKDIR /app
-COPY --from=build --chown=kzapi:kzapi /app/build/libs/kz-global-api.jar app.jar
-COPY --from=build /app/libzstd-jni.so /app/libzstd-jni.so
+COPY --from=build /app/build/libs/kz-global-api.jar app.jar
+RUN chown kzapi:kzapi app.jar
+COPY --from=build /app/libzstd-jni.so libzstd-jni.so
 ENV JAVA_TOOL_OPTIONS="-DZstdNativePath=/app/libzstd-jni.so"
 USER kzapi
 RUN ["java", "-jar", "app.jar", "--check-replay-decoder"]
