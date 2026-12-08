@@ -281,6 +281,19 @@ Replays are uploaded as a sequence of binary WebSocket frames, each containing a
 
 ## Observability
 
+### Replay decoder checks
+
+The container packages the native Zstandard decoder on its read-only filesystem so it can load while the writable temporary mount is marked noexec. The container build and application startup both exercise the decoder. If the check fails, the process exits before opening its HTTP listener. A native decoder failure during an upload is logged and returns a failed upload acknowledgment so the server can retry. Pending records remain pending, and flag state is preserved.
+
+On a deployment host, check the API logs for the startup result or rerun the probe inside the running container. The probe does not connect to PostgreSQL or replay storage.
+
+~~~bash
+docker compose logs --tail=100 kz-api
+docker compose exec kz-api java -DZstdNativePath=/app/libzstd-jni.so -jar /app/app.jar --check-replay-decoder
+~~~
+
+For existing decode flags, look up the record in the audit log and test its stored replay with a working decoder. Only clear the flag after the replay passes KRP validation against the submitted record.
+
 ### Health probes
 
 | Endpoint | Purpose |

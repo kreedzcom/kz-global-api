@@ -25,6 +25,7 @@ import kz.global.api.config.loadAppConfig
 import kz.global.api.db.DatabaseFactory
 import kz.global.api.di.appModule
 import kz.global.api.di.handlersModule
+import kz.global.api.domain.replays.KrpReplayValidator
 import kz.global.api.domain.replays.ReplayService
 import kz.global.api.security.constantTimeEquals
 import kz.global.api.ws.ConnectedServersRegistry
@@ -36,6 +37,10 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
+    KrpReplayValidator.checkDecoder()
+    LoggerFactory.getLogger("Application").info("Zstandard replay decoder check passed")
+    if (args.singleOrNull() == "--check-replay-decoder") return
+
     EngineMain.main(args)
 }
 
