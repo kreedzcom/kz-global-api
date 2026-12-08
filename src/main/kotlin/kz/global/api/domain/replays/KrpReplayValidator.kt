@@ -1,6 +1,7 @@
 package kz.global.api.domain.replays
 
 import com.github.luben.zstd.Zstd
+import com.github.luben.zstd.ZstdException
 import java.nio.charset.StandardCharsets
 
 data class ReplayIdentity(
@@ -58,31 +59,48 @@ object KrpReplayValidator {
     private const val SIZE_DATA_OFFSET = 181
     private const val SIZE_EVENTS_OFFSET = 185
 
-    fun validate(compressed: ByteArray, identity: ReplayIdentity): KrpValidation {
-        val body = decompress(compressed) ?: return KrpValidation.Rejected(decompressReason(compressed))
+    fun checkDecoder() = withDecoder {
+        val expected = "KRP decoder check".encodeToByteArray()
+        val compressed = Zstd.compress(expected)
+        val size = Zstd.getFrameContentSize(compressed)
+        val decoded = Zstd.decompress(compressed, expected.size)
+        check(size == expected.size.toLong() && decoded.contentEquals(expected)) {
+            "Zstandard replay decoder failed its startup check"
+        }
+    }
+
+    fun validate(compressed: ByteArray, identity: ReplayIdentity): KrpValidation = withDecoder {
+        val body = try {
+            val size = Zstd.getFrameContentSize(compressed)
+            if (size <= 0L) {
+                return@withDecoder KrpValidation.Rejected(KrpRejectReason.DECODE)
+            }
+            if (size > MAX_DECOMPRESSED_BYTES) {
+                return@withDecoder KrpValidation.Rejected(KrpRejectReason.TOO_LARGE)
+            }
+
+            val decoded = Zstd.decompress(compressed, size.toInt())
+            if (decoded.size.toLong() != size) {
+                return@withDecoder KrpValidation.Rejected(KrpRejectReason.DECODE)
+            }
+            decoded
+        } catch (_: ZstdException) {
+            return@withDecoder KrpValidation.Rejected(KrpRejectReason.DECODE)
+        }
+
         val structural = validateStructure(body)
         if (structural != null) {
-            return KrpValidation.Rejected(structural)
+            return@withDecoder KrpValidation.Rejected(structural)
         }
-        return matchHeader(body, identity)
+        matchHeader(body, identity)
     }
 
-    private fun decompress(compressed: ByteArray): ByteArray? {
-        val size = runCatching { Zstd.getFrameContentSize(compressed) }.getOrDefault(-1L)
-        if (size <= 0L || size > MAX_DECOMPRESSED_BYTES) {
-            return null
+    private inline fun <T> withDecoder(operation: () -> T): T {
+        try {
+            return operation()
+        } catch (error: LinkageError) {
+            throw IllegalStateException("Zstandard replay decoder is unavailable", error)
         }
-        return runCatching { Zstd.decompress(compressed, size.toInt()) }
-            .getOrNull()
-            ?.takeIf { it.size.toLong() == size }
-    }
-
-    private fun decompressReason(compressed: ByteArray): String {
-        val size = runCatching { Zstd.getFrameContentSize(compressed) }.getOrDefault(-1L)
-        if (size > MAX_DECOMPRESSED_BYTES) {
-            return KrpRejectReason.TOO_LARGE
-        }
-        return KrpRejectReason.DECODE
     }
 
     private fun validateStructure(body: ByteArray): String? {

@@ -3,13 +3,16 @@ WORKDIR /app
 COPY . .
 RUN chmod +x gradlew && ./gradlew buildFatJar --no-daemon
 
-FROM eclipse-temurin:25-jre-alpine
-RUN apk add --no-cache curl \
-    && addgroup -S kzapi && adduser -S -G kzapi kzapi
+FROM eclipse-temurin:25-jre-noble
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system kzapi \
+    && useradd --system --gid kzapi --no-create-home --shell /usr/sbin/nologin kzapi
 WORKDIR /app
-COPY --from=build /app/build/libs/kz-global-api.jar app.jar
-RUN chown kzapi:kzapi app.jar
+COPY --from=build --chown=kzapi:kzapi /app/build/libs/kz-global-api.jar app.jar
 USER kzapi
+RUN ["java", "-jar", "app.jar", "--check-replay-decoder"]
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -f http://localhost:8080/ready || exit 1
