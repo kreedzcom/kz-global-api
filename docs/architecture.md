@@ -289,7 +289,7 @@ On a deployment host, check the API logs for the startup result or rerun the pro
 
 ~~~bash
 docker compose logs --tail=100 kz-api
-docker compose exec kz-api java -jar /app/app.jar --check-replay-decoder
+docker compose exec kz-api java -DZstdNativePath=/app/libzstd-jni.so -jar /app/app.jar --check-replay-decoder
 ~~~
 
 For existing decode flags, look up the record in the audit log and test its stored replay with a working decoder. Only clear the flag after the replay passes KRP validation against the submitted record.

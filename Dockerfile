@@ -15,11 +15,10 @@ WORKDIR /app
 COPY --from=build /app/build/libs/kz-global-api.jar app.jar
 RUN chown kzapi:kzapi app.jar
 COPY --from=build /app/libzstd-jni.so libzstd-jni.so
-ENV JAVA_TOOL_OPTIONS="-DZstdNativePath=/app/libzstd-jni.so"
 USER kzapi
-RUN ["java", "-jar", "app.jar", "--check-replay-decoder"]
+RUN ["java", "-DZstdNativePath=/app/libzstd-jni.so", "-jar", "app.jar", "--check-replay-decoder"]
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -f http://localhost:8080/ready || exit 1
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-DZstdNativePath=/app/libzstd-jni.so", "-jar", "app.jar"]
