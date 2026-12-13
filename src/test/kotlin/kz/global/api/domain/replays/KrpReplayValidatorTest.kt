@@ -103,6 +103,16 @@ class KrpReplayValidatorTest {
     }
 
     @Test
+    fun `rejects a truncated zstd frame whose header still declares a content size`() {
+        val compressed = KrpFixtures.compress(identity.steamId, identity.mapName, 3, 1)
+        val truncated = compressed.copyOf(compressed.size - 1)
+
+        val result = KrpReplayValidator.validate(truncated, identity)
+
+        assertRejected(result, KrpRejectReason.DECODE)
+    }
+
+    @Test
     fun `v2 counts the last timestamp byte in a delta and ignores mask padding`() {
         val key = KrpFixtures.body(identity.steamId, identity.mapName, 3, 1, version = 2L)
         val header = java.nio.ByteBuffer.wrap(key.copyOf(256)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
