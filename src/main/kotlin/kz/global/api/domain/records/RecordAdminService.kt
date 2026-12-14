@@ -195,6 +195,13 @@ class RecordAdminService(
         }
 
         if (repair != null) {
+            // A time correction can leave the same run in first place, with no new WR event.
+            if (req.timeMs != null && req.timeMs != snapshot.timeMs && !repair.wrChanged &&
+                (recordId == repair.newWrProId || recordId == repair.newWrNubId)
+            ) {
+                runCatching { broadcastService.broadcastMapInfo(repair.mapName) }
+                    .onFailure { log.warn("Failed to broadcast corrected time for {}", repair.mapName, it) }
+            }
             val sendNotify = !snapshot.flagged && newFlagged == true
             runPostCommitEffects(
                 repair = repair,

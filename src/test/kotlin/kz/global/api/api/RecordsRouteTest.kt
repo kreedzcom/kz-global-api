@@ -381,6 +381,33 @@ class RecordsRouteTest {
     }
 
     @Test
+    fun `correcting the winning time refreshes the connected server map snapshot`() = testApplication {
+        val registry = kz.global.api.ws.ConnectedServersRegistry()
+        val (session, sent) = kz.global.api.support.mockSession()
+        session.currentMap = "kz_canyon"
+        registry.register(session)
+        setupAdminRoutes(registry = registry)
+        val id = insertRecord(timeMs = 30_000L)
+        transaction {
+            WorldRecordsTable.insert {
+                it[mapName] = "kz_canyon"
+                it[category] = "pro"
+                it[WorldRecordsTable.recordId] = id
+            }
+        }
+
+        val response = client.patch("/admin/records/$id") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"time_ms":25000}""")
+        }
+        assertEquals(HttpStatusCode.NoContent, response.status)
+        val info = sent().single { it.msgType == kz.global.api.ws.MsgType.MAP_INFO }.data.jsonObject
+        assertEquals("kz_canyon", info.getValue("map_name").jsonPrimitive.content)
+        assertEquals(25_000L, info.getValue("wr_pro_time_ms").jsonPrimitive.long)
+    }
+
+    @Test
     fun `PATCH record updates time_ms`() = testApplication {
         setupAdminRoutes()
         val id = insertRecord(timeMs = 50_000L)
