@@ -6,6 +6,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kz.global.api.db.tables.PluginVersionsTable
+import kz.global.api.domain.plugins.registerPluginVersion
 import kz.global.api.events.AuditLogger
 import kz.global.api.security.AdminActor
 import kz.global.api.util.fromHex
@@ -71,14 +72,8 @@ fun Route.pluginVersionsRoute() {
                     ?.takeIf { it.size == 16 }
                     ?: return@post call.respond(HttpStatusCode.BadRequest, "checksum_windows must be 32 hex chars")
 
-                val id = suspendTransaction {
-                    PluginVersionsTable.insert {
-                        it[semver] = req.semver
-                        it[checksumLinux] = linuxBytes
-                        it[checksumWindows] = windowsBytes
-                        it[isCutoff] = req.isCutoff
-                    }[PluginVersionsTable.id]
-                }
+                val id = registerPluginVersion(req.semver, linuxBytes, windowsBytes, req.isCutoff)
+                    ?: return@post call.respond(HttpStatusCode.Conflict, "Plugin checksum already registered for this version")
                 auditLogger.log(
                     "PLUGIN_VERSION_CREATED",
                     payload = AdminActor.withActor(

@@ -99,6 +99,25 @@ class PluginVersionsRouteTest {
     }
 
     @Test
+    fun `repeat publication cannot make an admitted build ambiguous`() = testApplication {
+        setupAdminRoutes()
+        val a = "a".repeat(32)
+        val b = "b".repeat(32)
+        suspend fun register(linux: String, windows: String) = client.post("/admin/plugin-versions") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"semver":"2.1.0","checksum_linux":"$linux","checksum_windows":"$windows"}""")
+        }
+        assertEquals(HttpStatusCode.Created, register(a, b).status)
+        val repeated = register(a, b)
+        // The game handshake requires exactly one match across both platforms.
+        assertEquals(1L, transaction { PluginVersionsTable.selectAll().count() })
+        assertEquals(HttpStatusCode.Conflict, repeated.status)
+        assertEquals(HttpStatusCode.Conflict, register("c".repeat(32), a.uppercase()).status)
+        assertEquals(HttpStatusCode.Created, register("c".repeat(32), "d".repeat(32)).status)
+    }
+
+    @Test
     fun `POST plugin-versions rejects invalid checksum length`() = testApplication {
         setupAdminRoutes()
 
