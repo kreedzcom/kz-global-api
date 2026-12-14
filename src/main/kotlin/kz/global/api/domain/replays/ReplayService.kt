@@ -224,10 +224,11 @@ class ReplayService(
                 MapRecordsTable.update({
                     (MapRecordsTable.id eq recordId) and
                         (MapRecordsTable.flagged eq flagged) and
-                        (MapRecordsTable.leaderboardPending eq false) and
+                        ((MapRecordsTable.leaderboardPending eq false) or (MapRecordsTable.flagged eq true)) and
                         MapRecordsTable.replayR2Key.isNull()
                 }) {
                     it[replayR2Key] = key
+                    if (flagged) it[leaderboardPending] = false
                     it[MapRecordsTable.communityName] = communityName
                 } == 1
             }

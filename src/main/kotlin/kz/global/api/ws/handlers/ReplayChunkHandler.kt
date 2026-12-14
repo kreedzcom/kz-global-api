@@ -115,6 +115,10 @@ class ReplayChunkHandler(
             }
         }
         if (!committed) {
+            // The run can be manually flagged while the accepted object is being staged.
+            if (pending && !flagged && validation is KrpValidation.Accepted &&
+                replayService.attachReplay(id, key, true, validation.communityName)
+            ) return false
             replayService.discardUnattachedReplay(key)
             val winner = findRecord(serverId, localUid) ?: return null
             if (winner[MapRecordsTable.replayR2Key] == null) return null

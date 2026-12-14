@@ -15,6 +15,7 @@ data class RecordSnapshot(
     val localUid: String,
     val flagged: Boolean,
     val replayR2Key: String?,
+    val leaderboardPending: Boolean = false,
 )
 
 data class RepairResult(
