@@ -10,7 +10,13 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kz.global.api.db.tables.EventLogTable
 import kz.global.api.db.tables.GameServersTable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kz.global.api.db.tables.PluginVersionsTable
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.mapApplicationConfigForTests
@@ -46,6 +52,28 @@ class ApplicationIntegrationTest {
     @BeforeEach
     fun clean() {
         TestDatabase.truncateAll()
+    }
+
+    @Test
+    fun `startup purges expired audit entries and keeps recent entries`() = testApplication {
+        transaction {
+            for ((type, age) in listOf("OLD" to 100.days, "RECENT" to 1.days)) {
+                EventLogTable.insert {
+                    it[eventType] = type
+                    it[payload] = "{}"
+                    it[createdAt] = Clock.System.now() - age
+                }
+            }
+        }
+        environment { config = mapApplicationConfigForTests() }
+        application { module() }
+        startApplication()
+
+        fun entries() = transaction { EventLogTable.selectAll().map { it[EventLogTable.eventType] } }
+        withTimeout(5_000) {
+            while ("OLD" in entries()) delay(50)
+        }
+        assertTrue("RECENT" in entries())
     }
 
     @Test

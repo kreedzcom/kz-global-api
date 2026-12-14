@@ -27,6 +27,7 @@ import kz.global.api.di.appModule
 import kz.global.api.di.handlersModule
 import kz.global.api.domain.replays.KrpReplayValidator
 import kz.global.api.domain.replays.ReplayService
+import kz.global.api.jobs.EventLogRetentionJob
 import kz.global.api.security.constantTimeEquals
 import kz.global.api.ws.ConnectedServersRegistry
 import kz.global.api.ws.gameServerWsRoute
@@ -63,6 +64,7 @@ internal fun Application.configureModule(accessCheckInterval: kotlin.time.Durati
 
     val db by inject<DatabaseFactory>()
     db.connect()
+    getKoin().get<EventLogRetentionJob>().start()
 
     install(WebSockets) {
         pingPeriod = 30.seconds

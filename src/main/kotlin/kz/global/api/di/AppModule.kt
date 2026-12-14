@@ -60,6 +60,6 @@ fun appModule(config: AppConfig, prometheusRegistry: PrometheusMeterRegistry) = 
     single { ReplayService(get(), get(), get()) }
     single { BroadcastService(get(), get(), Dispatchers.IO, get(named("applicationCoroutineScope"))) }
     single {
-        EventLogRetentionJob(get(named("applicationCoroutineScope")), config.security).also { it.start() }
+        EventLogRetentionJob(get(named("applicationCoroutineScope")), config.security)
     }
 }
