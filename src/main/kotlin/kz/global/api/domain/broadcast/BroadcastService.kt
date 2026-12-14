@@ -7,6 +7,7 @@ import kz.global.api.ws.ConnectedServersRegistry
 import kz.global.api.ws.DelRecordNotifyPayload
 import kz.global.api.ws.MapInfoPayload
 import kz.global.api.ws.MsgType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,9 +32,13 @@ class BroadcastService(
 
     private suspend fun subscribeToEvents() {
         eventBus.events.collect { event ->
-            when (event) {
-                is kz.global.api.events.KzEvent.NewWorldRecord -> broadcastMapInfo(event.mapName)
-                else -> {}
+            if (event !is kz.global.api.events.KzEvent.NewWorldRecord) return@collect
+            try {
+                broadcastMapInfo(event.mapName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("Failed to broadcast WR for {}", event.mapName, e)
             }
         }
     }
