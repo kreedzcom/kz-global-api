@@ -4,6 +4,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
+import kz.global.api.db.tables.EventLogTable
 import kz.global.api.db.tables.PluginVersionsTable
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.adminAuth
@@ -111,6 +112,36 @@ class PluginVersionsRouteTest {
     }
 
     // ─── PATCH /admin/plugin-versions/{id}/cutoff ────────────────────────────
+
+    @Test
+    fun `plugin publication and cutoff leave one audit event per change`() = testApplication {
+        setupAdminRoutes()
+        val created = client.post("/admin/plugin-versions") {
+            header(HttpHeaders.Authorization, adminAuth())
+            header("X-Admin-Actor", "publisher")
+            contentType(ContentType.Application.Json)
+            setBody("""{"semver":"2.1.0","checksum_linux":"${"a".repeat(32)}","checksum_windows":"${"b".repeat(32)}"}""")
+        }
+        assertEquals(HttpStatusCode.Created, created.status)
+        val id = Json.parseToJsonElement(created.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.int
+        repeat(2) {
+            val cutoff = client.patch("/admin/plugin-versions/$id/cutoff") {
+                header(HttpHeaders.Authorization, adminAuth())
+                header("X-Admin-Actor", "reviewer")
+            }
+            assertEquals(HttpStatusCode.NoContent, cutoff.status)
+        }
+        transaction {
+            val events = EventLogTable.selectAll().map {
+                val payload = Json.parseToJsonElement(it[EventLogTable.payload]).jsonObject
+                assertEquals(id, payload.getValue("plugin_version_id").jsonPrimitive.int)
+                it[EventLogTable.eventType] to payload.getValue("actor").jsonPrimitive.content
+            }
+            assertEquals(2, events.size)
+            assertContains(events, "PLUGIN_VERSION_CREATED" to "publisher")
+            assertContains(events, "PLUGIN_VERSION_CUTOFF" to "reviewer")
+        }
+    }
 
     @Test
     fun `PATCH cutoff marks version as cutoff`() = testApplication {
