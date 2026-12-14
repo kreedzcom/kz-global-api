@@ -1,7 +1,11 @@
 package kz.global.api.metrics
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.mockk.mockk
+import java.time.Duration
+import kotlin.test.assertTrue
 import io.ktor.websocket.DefaultWebSocketSession
 import kz.global.api.ws.ConnectedPlayer
 import kz.global.api.ws.ConnectedServersRegistry
@@ -11,6 +15,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class KzMetricsTest {
+
+    @Test
+    fun `record persistence exports histogram buckets for Grafana quantiles`() {
+        val prometheus = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        try {
+            KzMetrics(prometheus, registry).recordPersistLatency.record(Duration.ofMillis(20))
+            val buckets = prometheus.scrape().lineSequence()
+                .filter { it.startsWith("kz_record_persist_duration_seconds_bucket{") }
+                .toList()
+            assertTrue(buckets.any { "le=\"+Inf\"" in it && it.substringAfterLast(' ').toDouble() == 1.0 })
+            assertTrue(buckets.any { "+Inf" !in it })
+        } finally {
+            prometheus.close()
+        }
+    }
 
     private val registry = ConnectedServersRegistry()
     private val meterRegistry = SimpleMeterRegistry()

@@ -55,6 +55,7 @@ class KzMetrics(
 
     val recordPersistLatency: Timer = Timer.builder("kz_record_persist_duration_seconds")
         .description("Time spent persisting a single record (DB transaction)")
+        .publishPercentileHistogram()
         .register(meterRegistry)
 
     // --- gauges (live state) ------------------------------------------------
