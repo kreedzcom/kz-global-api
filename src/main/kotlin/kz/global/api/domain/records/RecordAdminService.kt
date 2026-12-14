@@ -199,8 +199,7 @@ class RecordAdminService(
             if (req.timeMs != null && req.timeMs != snapshot.timeMs && !repair.wrChanged &&
                 (recordId == repair.newWrProId || recordId == repair.newWrNubId)
             ) {
-                runCatching { broadcastService.broadcastMapInfo(repair.mapName) }
-                    .onFailure { log.warn("Failed to broadcast corrected time for {}", repair.mapName, it) }
+                refreshMapInfo(repair.mapName)
             }
             val sendNotify = !snapshot.flagged && newFlagged == true
             runPostCommitEffects(
@@ -258,7 +257,23 @@ class RecordAdminService(
         }
     }
 
+    private suspend fun refreshMapInfo(mapName: String) {
+        try {
+            broadcastService.broadcastMapInfo(mapName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Failed to broadcast map info for {}", mapName, e)
+        }
+    }
+
     private suspend fun emitWrEvents(repair: RepairResult) {
+        // There is no new winner to announce when a category becomes empty.
+        if ((repair.wrProChanged && repair.newWrProId == null) ||
+            (repair.wrNubChanged && repair.newWrNubId == null)
+        ) {
+            refreshMapInfo(repair.mapName)
+        }
         if (repair.wrProChanged && repair.newWrProId != null) {
             loadRecordForEvent(repair.newWrProId)?.let { (steamid, timeMs) ->
                 runCatching {
