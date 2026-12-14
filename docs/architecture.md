@@ -292,7 +292,7 @@ docker compose logs --tail=100 kz-api
 docker compose exec kz-api java -DZstdNativePath=/app/libzstd-jni.so -jar /app/app.jar --check-replay-decoder
 ~~~
 
-For existing decode flags, look up the record in the audit log and test its stored replay with a working decoder. Only clear the flag after the replay passes KRP validation against the submitted record.
+For existing decode flags, look up the record in the audit log and test its stored replay with a working decoder. An unflag request for a record with a replay rejection reason revalidates the stored object against the submission before updating rankings. The API returns HTTP 409 if the record lacks a replay key, validation fails or the evidence changes during review. A successful recheck clears the rejection reason. Manual flags without a rejection reason can still be cleared after normal replay pruning.
 
 ### Health probes
 

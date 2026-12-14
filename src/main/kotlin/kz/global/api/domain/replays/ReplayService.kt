@@ -12,6 +12,8 @@ import kz.global.api.storage.R2Client
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.text.Charsets
@@ -95,6 +97,14 @@ class ReplayService(
 ) {
 
     private val log = LoggerFactory.getLogger(ReplayService::class.java)
+    private val validationSlots = Semaphore(2)
+
+    // Share the decode limit between new uploads and staff rechecks.
+    suspend fun validateReplay(identity: ReplayIdentity, read: suspend () -> ByteArray): KrpValidation =
+        validationSlots.withPermit {
+            withContext(ioDispatcher) { KrpReplayValidator.validate(read(), identity) }
+        }
+
     private data class UploadKey(val serverId: Int, val localUid: String)
 
     private val uploads = mutableMapOf<UploadKey, UploadState>()

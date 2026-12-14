@@ -11,6 +11,8 @@ import io.mockk.*
 import kz.global.api.config.R2Config
 import kz.global.api.db.tables.*
 import kz.global.api.domain.replays.FakeR2Client
+import kz.global.api.domain.replays.KrpFixtures
+import kz.global.api.domain.replays.KrpRejectReason
 import kz.global.api.storage.R2Client
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.adminAuth
@@ -300,6 +302,59 @@ class RecordsRouteTest {
     }
 
     // ─── PATCH /admin/records/{id} ────────────────────────────────────────────
+
+    @Test
+    fun `unflag cannot promote a rejected replay until its evidence validates`() = testApplication {
+        val storage = FakeR2Client()
+        setupAdminRoutes(r2Client = storage)
+        val id = insertRecord(flagged = true)
+        val key = "replays/$id.krpz"
+        transaction {
+            MapRecordsTable.update({ MapRecordsTable.id eq id }) {
+                it[flagReason] = KrpRejectReason.DECODE
+                it[replayR2Key] = key
+                it[leaderboardPending] = false
+            }
+        }
+        suspend fun unflag() = client.patch("/admin/records/$id") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"flagged":false}""")
+        }
+
+        // A truncated Zstd stream still passes the upload assembler’s magic check.
+        val valid = KrpFixtures.compress(steamid, "kz_canyon", 0, 0)
+        storage.put(key, valid.copyOf(valid.size - 1))
+        val response = unflag()
+        transaction {
+            assertEquals(0L, WorldRecordsTable.selectAll().count())
+            assertEquals(0L, BestProRecordsTable.selectAll().count())
+            assertTrue(MapRecordsTable.selectAll().single()[MapRecordsTable.flagged])
+        }
+        assertEquals(HttpStatusCode.Conflict, response.status)
+
+        storage.put(key, KrpFixtures.compress(steamid, "kz_other", 0, 0))
+        assertEquals(HttpStatusCode.Conflict, unflag().status)
+
+        storage.put(key, valid)
+        assertEquals(HttpStatusCode.NoContent, unflag().status)
+        transaction {
+            assertEquals(id, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+            assertNull(MapRecordsTable.selectAll().single()[MapRecordsTable.flagReason])
+        }
+    }
+
+    @Test
+    fun `unflag allows a manual flag on a record without retained evidence`() = testApplication {
+        setupAdminRoutes()
+        val id = insertRecord(flagged = true)
+        val response = client.patch("/admin/records/$id") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"flagged":false}""")
+        }
+        assertEquals(HttpStatusCode.NoContent, response.status)
+    }
 
     @Test
     fun `PATCH record sets flagged to true`() = testApplication {

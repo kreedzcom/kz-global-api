@@ -6,6 +6,8 @@ import kz.global.api.api.RecordsPageResponse
 import kz.global.api.db.tables.MapRecordsTable
 import kz.global.api.db.tables.PlayersTable
 import kz.global.api.domain.broadcast.BroadcastService
+import kz.global.api.domain.replays.KrpValidation
+import kz.global.api.domain.replays.ReplayIdentity
 import kz.global.api.domain.replays.ReplayService
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEvent
@@ -40,6 +42,7 @@ data class AdminRecordFilters(
 sealed class AdminRecordMutationResult {
     data class Deleted(val repair: RepairResult, val replayR2Key: String?) : AdminRecordMutationResult()
     data class Patched(val repair: RepairResult?) : AdminRecordMutationResult()
+    data object ReplayRejected : AdminRecordMutationResult()
     data object NotFound : AdminRecordMutationResult()
 }
 
@@ -153,6 +156,22 @@ class RecordAdminService(
         return AdminRecordMutationResult.Deleted(repair, r2Key)
     }
 
+    // Do not hold the map lock during object storage I/O or decompression.
+    private suspend fun revalidateEvidence(recordId: Uuid): String? {
+        val row = suspendTransaction {
+            MapRecordsTable.selectAll().where {
+                (MapRecordsTable.id eq recordId) and MapRecordsTable.flagReason.isNotNull()
+            }.singleOrNull()
+        } ?: return null
+        val key = row[MapRecordsTable.replayR2Key] ?: return null
+        val identity = ReplayIdentity(
+            row[MapRecordsTable.playerSteamid], row[MapRecordsTable.mapName],
+            row[MapRecordsTable.checkpoints], row[MapRecordsTable.gochecks],
+        )
+        val result = replayService.validateReplay(identity) { r2Client.get(key) }
+        return key.takeIf { result is KrpValidation.Accepted }
+    }
+
     suspend fun patchRecord(recordId: Uuid, req: PatchRecordRequest, actor: String? = null): AdminRecordMutationResult {
         if (req.flagged == null && req.reviewed == null && req.timeMs == null) {
             val exists = suspendTransaction {
@@ -161,16 +180,28 @@ class RecordAdminService(
             return if (exists) AdminRecordMutationResult.Patched(null) else AdminRecordMutationResult.NotFound
         }
 
+        val verifiedKey = if (req.flagged == false) revalidateEvidence(recordId) else null
         val outcome = suspendTransaction {
             if (!lockRecordMap(recordId)) return@suspendTransaction null
             val snapshot = loadSnapshot(recordId) ?: return@suspendTransaction null
             val (prevPro, prevNub) = repairService.captureWrIds(snapshot.mapName)
 
-            MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
+            // Manual flags have no rejection reason. Otherwise require the exact verified object.
+            val updated = MapRecordsTable.update({
+                val target = MapRecordsTable.id eq recordId
+                when {
+                    req.flagged != false -> target
+                    verifiedKey == null -> target and MapRecordsTable.flagReason.isNull()
+                    else -> target and (MapRecordsTable.replayR2Key eq verifiedKey)
+                }
+            }) {
                 if (req.flagged != null) it[flagged] = req.flagged
+                if (req.flagged == false) it[flagReason] = null
                 if (req.reviewed != null) it[reviewed] = req.reviewed
                 if (req.timeMs != null) it[timeMs] = req.timeMs
             }
+
+            if (updated == 0) return@suspendTransaction snapshot to AdminRecordMutationResult.ReplayRejected
 
             val needsRepair = req.flagged != null || req.timeMs != null
             val repair = if (needsRepair) {
@@ -185,10 +216,13 @@ class RecordAdminService(
                 null
             }
 
-            Triple(snapshot, repair, req.flagged)
+            snapshot to AdminRecordMutationResult.Patched(repair)
         } ?: return AdminRecordMutationResult.NotFound
 
-        val (snapshot, repair, newFlagged) = outcome
+        val (snapshot, result) = outcome
+        if (result !is AdminRecordMutationResult.Patched) return result
+        val repair = result.repair
+        val newFlagged = req.flagged
 
         if (newFlagged == true && !snapshot.flagged) {
             metrics.flaggedRecords.increment()
@@ -230,7 +264,7 @@ class RecordAdminService(
             )
         }
 
-        return AdminRecordMutationResult.Patched(repair)
+        return result
     }
 
     private suspend fun runPostCommitEffects(

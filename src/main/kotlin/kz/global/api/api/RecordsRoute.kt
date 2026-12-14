@@ -107,6 +107,7 @@ fun Route.recordsRoute() {
                 val actor = AdminActor.fromCall(call)
                 when (service.patchRecord(recordId, req, actor)) {
                     AdminRecordMutationResult.NotFound -> call.respond(HttpStatusCode.NotFound)
+                    AdminRecordMutationResult.ReplayRejected -> call.respond(HttpStatusCode.Conflict, "Replay validation required")
                     is AdminRecordMutationResult.Patched -> call.respond(HttpStatusCode.NoContent)
                     is AdminRecordMutationResult.Deleted -> call.respond(HttpStatusCode.NoContent)
                 }
@@ -120,6 +121,7 @@ fun Route.recordsRoute() {
                 val actor = AdminActor.fromCall(call)
                 when (service.deleteRecord(recordId, actor)) {
                     AdminRecordMutationResult.NotFound -> call.respond(HttpStatusCode.NotFound)
+                    AdminRecordMutationResult.ReplayRejected -> call.respond(HttpStatusCode.Conflict, "Replay validation required")
                     is AdminRecordMutationResult.Deleted -> call.respond(HttpStatusCode.NoContent)
                     is AdminRecordMutationResult.Patched -> call.respond(HttpStatusCode.NoContent)
                 }
