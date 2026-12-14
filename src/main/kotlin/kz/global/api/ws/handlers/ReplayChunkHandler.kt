@@ -2,7 +2,6 @@ package kz.global.api.ws.handlers
 
 import kz.global.api.db.tables.MapRecordsTable
 import kz.global.api.domain.records.RecordService
-import kz.global.api.domain.replays.KrpReplayValidator
 import kz.global.api.domain.replays.KrpValidation
 import kz.global.api.domain.replays.ReplayAssemblyResult
 import kz.global.api.domain.replays.ReplayIdentity
@@ -16,8 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -34,7 +31,6 @@ class ReplayChunkHandler(
 ) {
 
     private val log = LoggerFactory.getLogger(ReplayChunkHandler::class.java)
-    private val validationSlots = Semaphore(2)
 
     suspend fun handle(session: GameServerSession, bytes: ByteArray) {
         if (!rateLimiters.replayBytesByServer.tryAcquire(session.serverId.toString(), bytes.size)) {
@@ -101,9 +97,7 @@ class ReplayChunkHandler(
         val gochecks = record[MapRecordsTable.gochecks]
         val category = replayService.categoryForGochecks(gochecks)
         val identity = ReplayIdentity(record[MapRecordsTable.playerSteamid], map, record[MapRecordsTable.checkpoints], gochecks)
-        val validation = validationSlots.withPermit {
-            withContext(ioDispatcher) { KrpReplayValidator.validate(bytes, identity) }
-        }
+        val validation = replayService.validateReplay(identity) { bytes }
         if (existingKey != null) return validation is KrpValidation.Accepted
         val pending = record[MapRecordsTable.leaderboardPending]
         if (!pending && !flagged) {
