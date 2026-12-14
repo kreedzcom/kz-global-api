@@ -6,9 +6,13 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kz.global.api.db.tables.PluginVersionsTable
+import kz.global.api.events.AuditLogger
+import kz.global.api.security.AdminActor
 import kz.global.api.util.fromHex
 import kz.global.api.util.toHex
-import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.koin.ktor.ext.inject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.*
@@ -37,6 +41,7 @@ data class PluginVersionEntry(
 )
 
 fun Route.pluginVersionsRoute() {
+    val auditLogger by inject<AuditLogger>()
     route("/admin/plugin-versions") {
         authenticate("admin") {
             get {
@@ -74,6 +79,17 @@ fun Route.pluginVersionsRoute() {
                         it[isCutoff] = req.isCutoff
                     }[PluginVersionsTable.id]
                 }
+                auditLogger.log(
+                    "PLUGIN_VERSION_CREATED",
+                    payload = AdminActor.withActor(
+                        buildJsonObject {
+                            put("plugin_version_id", id)
+                            put("semver", req.semver)
+                            put("is_cutoff", req.isCutoff)
+                        },
+                        AdminActor.fromCall(call),
+                    ),
+                )
                 call.respond(HttpStatusCode.Created, CreatePluginVersionResponse(id, req.semver))
             }
 
@@ -81,10 +97,21 @@ fun Route.pluginVersionsRoute() {
                 val versionId = call.parameters["id"]?.toIntOrNull()
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, "Invalid id")
 
-                suspendTransaction {
-                    PluginVersionsTable.update({ PluginVersionsTable.id eq versionId }) {
+                val changed = suspendTransaction {
+                    PluginVersionsTable.update({
+                        (PluginVersionsTable.id eq versionId) and (PluginVersionsTable.isCutoff eq false)
+                    }) {
                         it[isCutoff] = true
                     }
+                }
+                if (changed > 0) {
+                    auditLogger.log(
+                        "PLUGIN_VERSION_CUTOFF",
+                        payload = AdminActor.withActor(
+                            buildJsonObject { put("plugin_version_id", versionId) },
+                            AdminActor.fromCall(call),
+                        ),
+                    )
                 }
                 call.respond(HttpStatusCode.NoContent)
             }
