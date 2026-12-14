@@ -8,6 +8,7 @@ import kz.global.api.support.mockSession
 import kz.global.api.util.uuidV7
 import kz.global.api.ws.ConnectedServersRegistry
 import kz.global.api.ws.MsgType
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -213,6 +214,36 @@ class BroadcastServiceTest {
 
         assertEquals(1, sent1().count { it.msgType == MsgType.MAP_INFO }, "session on map should receive MAP_INFO")
         assertEquals(0, sent2().count { it.msgType == MsgType.MAP_INFO }, "session on other map should not receive MAP_INFO")
+    }
+
+    @Test
+    fun `a failed map lookup does not stop future world record broadcasts`() = runBlocking {
+        val map = "kz_recover"
+        val id = insertRecord(map, "STEAM_0:0:99", 20_000L, 0, 0)
+        val registry = ConnectedServersRegistry()
+        val (session, sent) = mockSession(7)
+        session.currentMap = map
+        registry.register(session)
+        val bus = KzEventBus()
+        val event = KzEvent.NewWorldRecord(id, "STEAM_0:0:99", map, 20_000L, "pro")
+        val uncaught = mutableListOf<Throwable>()
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job() + CoroutineExceptionHandler { _, e -> uncaught += e })
+        BroadcastService(registry, bus, scope = scope)
+        try {
+            // Make the lookup fail for one event in the in-memory H2 database only.
+            transaction(TestDatabase.database) { exec("ALTER TABLE world_record RENAME TO unavailable_wr") }
+            try {
+                bus.emit(event)
+            } finally {
+                transaction(TestDatabase.database) { exec("ALTER TABLE unavailable_wr RENAME TO world_record") }
+            }
+            assertTrue(sent().isEmpty())
+            bus.emit(event)
+            assertEquals(1, sent().count { it.msgType == MsgType.MAP_INFO })
+            assertTrue(uncaught.isEmpty())
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
