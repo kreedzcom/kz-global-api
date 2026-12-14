@@ -49,6 +49,32 @@ class LeaderboardRepairServiceTest {
     }
 
     @Test
+    fun `repair preserves either tied winner regardless of submission order`() {
+        // Validation can complete in either order. Only a strictly faster run replaces a WR.
+        for (category in listOf("pro", "nub")) {
+            val map = "kz_tie_$category"
+            val gc = if (category == "pro") 0 else 1
+            val first = insertRecord(map, "STEAM_0:0:1", 20_000L, gc, gc, "first-$category")
+            val second = insertRecord(map, "STEAM_0:0:2", 20_000L, gc, gc, "second-$category")
+            setWr(map, category, second)
+            transaction {
+                fun winner(): Uuid? {
+                    repairService.recomputeWorldRecord(map, category)
+                    val (pro, nub) = repairService.captureWrIds(map)
+                    return if (gc == 0) pro else nub
+                }
+                assertEquals(second, winner())
+                WorldRecordsTable.update({ WorldRecordsTable.mapName eq map }) {
+                    it[recordId] = first
+                }
+                assertEquals(first, winner())
+                MapRecordsTable.update({ MapRecordsTable.id eq first }) { it[flagged] = true }
+                assertEquals(second, winner())
+            }
+        }
+    }
+
+    @Test
     fun `repair promotes next fastest pro WR after WR delete`() {
         val wrId = insertRecord("kz_wr", "STEAM_0:0:1", 20_000L, 0, 0, "uid-wr")
         val nextId = insertRecord("kz_wr", "STEAM_0:0:2", 25_000L, 0, 0, "uid-next")
