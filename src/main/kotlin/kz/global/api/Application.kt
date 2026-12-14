@@ -11,6 +11,7 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
+import io.micrometer.core.instrument.distribution.DistributionStatisticConfig
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,7 @@ internal fun Application.configureModule(accessCheckInterval: kotlin.time.Durati
 
     install(MicrometerMetrics) {
         registry = prometheusRegistry
+        distributionStatisticConfig = DistributionStatisticConfig.builder().percentilesHistogram(true).build()
     }
 
     install(Koin) {
