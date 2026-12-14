@@ -238,7 +238,8 @@ class RecordAdminService(
             val sendNotify = !snapshot.flagged && newFlagged == true
             runPostCommitEffects(
                 repair = repair,
-                sendInvalidationNotify = sendNotify,
+                // A deletion notification would cancel the pending evidence upload in cs16kz.
+                sendInvalidationNotify = sendNotify && !snapshot.leaderboardPending,
                 auditEvent = "RECORD_PATCHED",
                 auditExtra = AdminActor.withActor(
                     buildJsonObject {
@@ -364,6 +365,7 @@ class RecordAdminService(
                     localUid = row[MapRecordsTable.localUid],
                     flagged = row[MapRecordsTable.flagged],
                     replayR2Key = row[MapRecordsTable.replayR2Key],
+                    leaderboardPending = row[MapRecordsTable.leaderboardPending],
                 )
             }
 

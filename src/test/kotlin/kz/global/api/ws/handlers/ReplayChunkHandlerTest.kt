@@ -3,6 +3,10 @@ package kz.global.api.ws.handlers
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kz.global.api.db.tables.*
 import kz.global.api.domain.players.PlayerBanService
+import kz.global.api.api.PatchRecordRequest
+import kz.global.api.domain.broadcast.BroadcastService
+import kz.global.api.domain.records.LeaderboardRepairService
+import kz.global.api.domain.records.RecordAdminService
 import kz.global.api.domain.records.RecordService
 import kz.global.api.config.R2Config
 import kz.global.api.domain.replays.FakeR2Client
@@ -368,6 +372,61 @@ class ReplayChunkHandlerTest {
             assertFalse(record[MapRecordsTable.flagged])
             assertFalse(record[MapRecordsTable.leaderboardPending])
         }
+    }
+
+    @Test
+    fun `moderating a pending upload retains evidence without ranking it`() = runTest {
+        val registry = ConnectedServersRegistry()
+        val (session, sent) = mockSession(serverId)
+        val map = "kz_moderate"
+        session.currentMap = map
+        registry.register(session)
+        val bus = KzEventBus()
+        val admin = RecordAdminService(
+            LeaderboardRepairService(), replayService, r2, AuditLogger(), bus,
+            BroadcastService(registry, bus, testDispatcher, backgroundScope), metrics, backgroundScope,
+        )
+        for ((valid, duringWrite) in listOf(true to false, false to false, true to true)) {
+            val uid = "pending-$valid-$duringWrite"
+            val id = insertRecord(serverId, map, uid, leaderboardPending = true)
+            val receiver = if (duringWrite) {
+                val storage = object : R2Client(
+                    R2Config("https://fake.r2", "key", "secret", "bucket"), io.mockk.mockk(relaxed = true),
+                ) {
+                    override suspend fun put(key: String, bytes: ByteArray) {
+                        admin.patchRecord(id, PatchRecordRequest(flagged = true))
+                        r2.put(key, bytes)
+                    }
+                    override suspend fun delete(key: String) = r2.delete(key)
+                }
+                ReplayChunkHandler(
+                    ReplayService(storage, metrics, testSecurityConfig(), ioDispatcher = testDispatcher),
+                    recordService, metrics, testWsRateLimiters(), ioDispatcher = testDispatcher,
+                )
+            } else {
+                admin.patchRecord(id, PatchRecordRequest(flagged = true))
+                handler
+            }
+            val bytes = replayFor(if (valid) map else "kz_wrong")
+            receiver.handle(session, ReplayServiceTest.buildChunk(uid, bytes, 0, 1))
+
+            val ack = sent().single {
+                it.msgType == MsgType.FILE_ACK && it.data.jsonObject["local_uid"]?.jsonPrimitive?.content == uid
+            }.data.jsonObject
+            assertTrue(ack.getValue("status").jsonPrimitive.boolean)
+            assertFalse(ack.getValue("playable").jsonPrimitive.boolean)
+            assertTrue(sent().none { it.msgType == MsgType.DEL_RECORD_NOTIFY })
+            transaction {
+                val row = MapRecordsTable.selectAll().where { MapRecordsTable.id eq id }.single()
+                assertTrue(row[MapRecordsTable.flagged])
+                assertFalse(row[MapRecordsTable.leaderboardPending])
+                assertEquals(!valid, row[MapRecordsTable.flagReason] != null)
+                assertEquals(r2.putCalls.last().first, row[MapRecordsTable.replayR2Key])
+                assertEquals(0L, BestProRecordsTable.selectAll().count())
+                assertEquals(0L, WorldRecordsTable.selectAll().count())
+            }
+        }
+        assertTrue(r2.deleteCalls.isEmpty())
     }
 
     private fun replayFor(map: String) = KrpFixtures.compress(steamid, map, checkpoints = 0, gochecks = 0)

@@ -152,6 +152,11 @@ class RecordService(
 
                 MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                     it[replayR2Key] = stagedReplayKey
+                    // A staff flag may have arrived before the validation result.
+                    if (row[MapRecordsTable.flagged]) {
+                        it[flagReason] = reason
+                        it[leaderboardPending] = false
+                    }
                 }
             }
 
