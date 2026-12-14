@@ -85,6 +85,7 @@ class ApplicationIntegrationTest {
             module()
         }
 
+        client.get("/health").bodyAsText()
         val unauthorized = client.get("/metrics")
         assertEquals(HttpStatusCode.Unauthorized, unauthorized.status)
 
@@ -94,7 +95,10 @@ class ApplicationIntegrationTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         val body = response.bodyAsText()
-        assertTrue(body.contains('#') || body.contains("jvm"))
+        val samples = body.lineSequence().filter { it.startsWith("ktor_http_server_requests_seconds") }.toList()
+        assertTrue(samples.any {
+            it.startsWith("ktor_http_server_requests_seconds_bucket{") && "route=\"/health\"" in it && "+Inf" !in it
+        }, "Expected finite HTTP duration buckets by route")
     }
 
     @Test
