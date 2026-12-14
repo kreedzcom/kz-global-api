@@ -118,6 +118,29 @@ class ApplicationIntegrationTest {
     }
 
     @Test
+    fun `temporary upgrade throttling does not send a permanent policy rejection`() = testApplication {
+        environment {
+            config = mapApplicationConfigForTests().apply { put("security.wsUpgradePerIpPerMinute", "1") }
+        }
+        application { module() }
+        val key = ByteArray(16) { (it + 1).toByte() }
+        transaction {
+            GameServersTable.insert { it[name] = "retry-server"; it[accessKey] = key }
+        }
+        val ws = createClient { install(WebSockets) }
+        ws.ws(path = "/ws/game") {
+            val rejection = kotlinx.coroutines.withTimeout(5000) { closeReason.await() }
+            assertEquals(io.ktor.websocket.CloseReason.Codes.VIOLATED_POLICY.code, rejection?.code)
+        }
+        ws.ws(path = "/ws/game", request = { header(HttpHeaders.Authorization, "Bearer ${key.toHex()}") }) {
+            val throttle = kotlinx.coroutines.withTimeout(5000) { closeReason.await() }
+            assertEquals("Rate limit exceeded", throttle?.message)
+            // cs16kz disables automatic reconnect permanently on 1008.
+            assertEquals(1013.toShort(), throttle?.code)
+        }
+    }
+
+    @Test
     fun `game websocket accepts hello after valid token`() = testApplication {
         environment {
             config = mapApplicationConfigForTests()

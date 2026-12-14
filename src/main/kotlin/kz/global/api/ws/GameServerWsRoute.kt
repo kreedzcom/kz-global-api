@@ -48,7 +48,8 @@ fun Routing.gameServerWsRoute(trustedProxies: Set<InetAddress>, accessCheckInter
 
         if (!rateLimiters.wsUpgradeByIp.tryAcquire(gameServerIp)) {
             metrics.authFailures.increment()
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Rate limit exceeded"))
+            // 1013 (Try Again Later) keeps cs16kz reconnecting after the window resets.
+            close(CloseReason(1013, "Rate limit exceeded"))
             return@webSocket
         }
 
