@@ -151,7 +151,8 @@ class LeaderboardRepairService {
 
     fun recomputeWorldRecord(mapName: String, category: String) {
         val isPro = category == "pro"
-        val fastest = findFastestEligible(mapName, playerSteamid = null, isPro = isPro) ?: run {
+        val existing = wrRecordId(mapName, category)
+        val fastest = findFastestEligible(mapName, playerSteamid = null, isPro = isPro, incumbent = existing) ?: run {
             WorldRecordsTable.deleteWhere {
                 (WorldRecordsTable.mapName eq mapName) and
                     (WorldRecordsTable.category eq category)
@@ -160,14 +161,6 @@ class LeaderboardRepairService {
         }
 
         val recordId = fastest[MapRecordsTable.id]
-        val existing = WorldRecordsTable
-            .selectAll()
-            .where {
-                (WorldRecordsTable.mapName eq mapName) and
-                    (WorldRecordsTable.category eq category)
-            }
-            .singleOrNull()
-
         if (existing == null) {
             WorldRecordsTable.insert {
                 it[WorldRecordsTable.mapName] = mapName
@@ -198,6 +191,7 @@ class LeaderboardRepairService {
         mapName: String,
         playerSteamid: String?,
         isPro: Boolean,
+        incumbent: Uuid? = null,
     ): ResultRow? {
         val gocheckFilter = if (isPro) {
             MapRecordsTable.gochecks eq 0
@@ -218,6 +212,11 @@ class LeaderboardRepairService {
             .selectAll()
             .where { condition }
             .orderBy(MapRecordsTable.timeMs)
+            .apply {
+                // Normal publication only replaces a WR on a strict improvement.
+                if (incumbent != null) orderBy(MapRecordsTable.id eq incumbent, SortOrder.DESC)
+                if (playerSteamid == null) orderBy(MapRecordsTable.createdAt).orderBy(MapRecordsTable.id)
+            }
             .limit(1)
             .singleOrNull()
     }
