@@ -32,16 +32,16 @@ class BroadcastService(
     private suspend fun subscribeToEvents() {
         eventBus.events.collect { event ->
             when (event) {
-                is kz.global.api.events.KzEvent.NewWorldRecord -> broadcastNewWr(event.mapName)
+                is kz.global.api.events.KzEvent.NewWorldRecord -> broadcastMapInfo(event.mapName)
                 else -> {}
             }
         }
     }
 
-    private suspend fun broadcastNewWr(mapName: String) {
+    suspend fun broadcastMapInfo(mapName: String) {
         val mapInfo = getMapInfo(mapName) ?: return
         val sessions = registry.sessionsOnMap(mapName)
-        log.info("Broadcasting new WR for '{}' to {} server(s)", mapName, sessions.size)
+        log.info("Broadcasting map info for '{}' to {} server(s)", mapName, sessions.size)
         sessions.forEach { session ->
             runCatching { session.sendJson(MsgType.MAP_INFO, 0, mapInfo) }
                 .onFailure { log.warn("Failed to broadcast WR to server {}: {}", session.serverId, it.message) }
