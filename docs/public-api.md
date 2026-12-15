@@ -17,7 +17,16 @@ Run responses include `has_replay` for discoverability. A replay can be pruned o
 
 Map-specific resources default to `pro`. Map names are case-sensitive. A missing ranked map or replay returns 404. Flagged records and runs pending verification are excluded. SteamIDs and nicknames are public. Replay files also contain the runner's SteamID.
 
-## Reading collections
+## Numbered player pages
+
+Add `page=1` or another positive page number to either player collection to opt into numbered pages. Pass `limit` as usual. Each response contains `items`, `page`, `total_pages` and `total_count` for the filtered results. Pages beyond the end are empty. Use the next Link or request a specific page. Do not mix `page` and `cursor`.
+
+- `/v1/players?page=1&search=runner&sort=-last_seen` matches a literal substring of the nickname or SteamID, ignoring case (64 characters maximum). Sort by `nickname`, `last_seen`, `personal_bests`, `maps` or `world_records`. The default is `-last_seen`. Ties use ascending SteamID.
+- `/v1/players/STEAM_0:0:1/personal-bests?page=1&category=pro&search=kz_&sort=-submitted_at` searches map names the same way (255 characters maximum). Sort by `map` (default), `time` or `submitted_at`. Each item includes its UTC submission date and `is_world_record`. The unfiltered `player` summary remains available on empty pages and is omitted for unranked SteamIDs.
+
+Both `search` and `sort` require numbered mode. Prefix a sort with `-` for descending order. Player stats include distinct maps with personal bests, Pro and Nub counts for current personal bests, standing world records and all eligible runs including superseded times. All dates use UTC. First seen records the first appearance, last run the most recent eligible submission, and last seen the later of a recorded join or eligible submission. It does not indicate continuous presence or a disconnect time.
+
+## Reading cursor collections
 
 Each page contains `items` and `next_cursor`. Follow the relative URL in the HTTP `Link` header with `rel="next"`, or submit `next_cursor` as `cursor` using the same resource, filters and sort order. The last page has a null cursor. The default page size is 25 and the maximum is 100. Rankings can change between pages.
 

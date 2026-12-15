@@ -31,6 +31,7 @@ data class RankedRun(
     val gochecks: Int,
     @SerialName("has_replay") val hasReplay: Boolean,
     @SerialName("submitted_at") val submittedAt: String? = null,
+    @SerialName("is_world_record") val isWorldRecord: Boolean? = null,
 )
 
 @Serializable
@@ -169,9 +170,17 @@ class PublicRankings {
             .where { (steamid eq players.steamid) and runs.leaderboardEligible() },
     )
 
-    suspend fun personalBests(steamid: String, category: String?, after: List<String>, count: Int): List<RankedRun> = read {
-        val categoryOrder = case().When(runs.gochecks eq 0, intLiteral(0)).Else(intLiteral(1))
-        (runs innerJoin players).select(runFields())
+    internal suspend fun playerDirectory(request: PlayerPageRequest) = read {
+        PlayerPages.directory(request, rankedPlayers())
+    }
+
+    private val categoryOrder = case().When(runs.gochecks eq 0, intLiteral(0)).Else(intLiteral(1))
+
+    private fun bestsQuery(steamid: String, category: String?, details: Boolean): Query {
+        val source = runs innerJoin players
+        val query = if (details) source.join(wr, JoinType.LEFT, runs.id, wr.recordId)
+            .select(runFields() + runs.createdAt + wr.recordId) else source.select(runFields())
+        return query
             .where {
                 (runs.playerSteamid eq steamid) and runs.leaderboardEligible() and (
                     exists(BestProRecordsTable.select(BestProRecordsTable.recordId)
@@ -182,6 +191,29 @@ class PublicRankings {
             }
             .apply {
                 if (category != null) andWhere { categoryOrder eq if (category == "pro") 0 else 1 }
+            }
+    }
+
+    internal suspend fun personalBestPage(steamid: String, category: String?, request: PlayerPageRequest) = read {
+        val player = PlayerPages.summary(steamid) ?: return@read request.result<RankedRun>(emptyList(), 0)
+        val query = bestsQuery(steamid, category, details = true)
+        request.pattern?.let { pattern -> query.andWhere { runs.mapName.lowerCase() like pattern } }
+        val total = query.count()
+        when (request.column) {
+            "time" -> query.orderBy(runs.timeMs, request.direction)
+            "submitted_at" -> query.orderBy(runs.createdAt, request.direction)
+        }
+        val mapOrder = if (request.column == "map") request.direction else SortOrder.ASC
+        val items = query.orderBy(runs.mapName to mapOrder, categoryOrder to SortOrder.ASC)
+            .limit(request.limit).offset(request.offset).map {
+                run(it, categoryOf(it), it[runs.createdAt].toString()).copy(isWorldRecord = it.getOrNull(wr.recordId) != null)
+            }
+        request.result(items, total, player)
+    }
+
+    suspend fun personalBests(steamid: String, category: String?, after: List<String>, count: Int): List<RankedRun> = read {
+        bestsQuery(steamid, category, details = false)
+            .apply {
                 if (after.isNotEmpty()) andWhere {
                     (runs.mapName greater after[0]) or
                         ((runs.mapName eq after[0]) and (categoryOrder greater if (after[1] == "pro") 0 else 1))

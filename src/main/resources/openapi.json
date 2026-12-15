@@ -895,6 +895,15 @@
         "operationId": "getPlayers",
         "parameters": [
           {
+            "$ref": "#/components/parameters/playerPage"
+          },
+          {
+            "$ref": "#/components/parameters/playerSearch"
+          },
+          {
+            "$ref": "#/components/parameters/playerSort"
+          },
+          {
             "$ref": "#/components/parameters/limit"
           },
           {
@@ -930,7 +939,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlayerPage"
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/PlayerPage" },
+                    { "$ref": "#/components/schemas/NumberedPlayers" }
+                  ]
                 }
               }
             }
@@ -979,6 +991,15 @@
         "summary": "List players with an eligible personal best",
         "operationId": "headPlayers",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/playerPage"
+          },
+          {
+            "$ref": "#/components/parameters/playerSearch"
+          },
+          {
+            "$ref": "#/components/parameters/playerSort"
+          },
           {
             "$ref": "#/components/parameters/limit"
           },
@@ -1078,6 +1099,15 @@
         "operationId": "getPersonalBests",
         "parameters": [
           {
+            "$ref": "#/components/parameters/playerPage"
+          },
+          {
+            "$ref": "#/components/parameters/bestSearch"
+          },
+          {
+            "$ref": "#/components/parameters/bestSort"
+          },
+          {
             "$ref": "#/components/parameters/steamid"
           },
           {
@@ -1119,7 +1149,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunPage"
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/RunPage" },
+                    { "$ref": "#/components/schemas/NumberedBests" }
+                  ]
                 }
               }
             }
@@ -1168,6 +1201,15 @@
         "summary": "List a player's best runs by map, pro before nub",
         "operationId": "headPersonalBests",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/playerPage"
+          },
+          {
+            "$ref": "#/components/parameters/bestSearch"
+          },
+          {
+            "$ref": "#/components/parameters/bestSort"
+          },
           {
             "$ref": "#/components/parameters/steamid"
           },
@@ -1587,6 +1629,70 @@
   },
   "components": {
     "parameters": {
+      "playerPage": {
+        "name": "page",
+        "in": "query",
+        "description": "Use numbered pages instead of cursor. Cannot be combined with cursor.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "playerSearch": {
+        "name": "search",
+        "in": "query",
+        "description": "Case-insensitive substring of nickname or SteamID. Requires page.",
+        "schema": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "playerSort": {
+        "name": "sort",
+        "in": "query",
+        "description": "Requires page. Defaults to -last_seen.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "nickname",
+            "-nickname",
+            "last_seen",
+            "-last_seen",
+            "personal_bests",
+            "-personal_bests",
+            "maps",
+            "-maps",
+            "world_records",
+            "-world_records"
+          ]
+        }
+      },
+      "bestSearch": {
+        "name": "search",
+        "in": "query",
+        "description": "Case-insensitive substring of map name. Requires page.",
+        "schema": {
+          "type": "string",
+          "maxLength": 255
+        }
+      },
+      "bestSort": {
+        "name": "sort",
+        "in": "query",
+        "description": "Requires page. Defaults to map.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "map",
+            "-map",
+            "time",
+            "-time",
+            "submitted_at",
+            "-submitted_at"
+          ]
+        }
+      },
       "map": {
         "name": "map",
         "in": "path",
@@ -1785,6 +1891,156 @@
       }
     },
     "schemas": {
+      "CategoryCounts": {
+        "type": "object",
+        "required": [
+          "pro",
+          "nub"
+        ],
+        "properties": {
+          "pro": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "nub": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "PlayerStats": {
+        "type": "object",
+        "required": [
+          "steamid",
+          "nickname",
+          "last_seen_at",
+          "first_seen_at",
+          "last_run_at",
+          "maps",
+          "personal_bests",
+          "world_records",
+          "runs"
+        ],
+        "properties": {
+          "steamid": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Later of the last recorded server join and the latest eligible run."
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_run_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "maps": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Distinct maps with eligible personal bests."
+          },
+          "personal_bests": {
+            "$ref": "#/components/schemas/CategoryCounts"
+          },
+          "world_records": {
+            "$ref": "#/components/schemas/CategoryCounts"
+          },
+          "runs": {
+            "$ref": "#/components/schemas/CategoryCounts"
+          }
+        }
+      },
+      "NumberedPlayers": {
+        "type": "object",
+        "required": [
+          "page",
+          "total_count",
+          "total_pages",
+          "items"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlayerStats"
+            }
+          }
+        }
+      },
+      "NumberedBests": {
+        "type": "object",
+        "required": [
+          "page",
+          "total_count",
+          "total_pages",
+          "items"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ReplayRun"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "is_world_record"
+                  ],
+                  "properties": {
+                    "is_world_record": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerStats",
+            "description": "Unfiltered ranked player. Omitted if no eligible personal best exists."
+          }
+        }
+      },
       "RankedMap": {
         "type": "object",
         "required": [

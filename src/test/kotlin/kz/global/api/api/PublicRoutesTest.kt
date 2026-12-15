@@ -236,6 +236,11 @@ class PublicRoutesTest {
             "RankedOverview" to setOf("ranked_maps", "ranked_players", "world_records", "world_record_replays"),
             "MapPage" to setOf("items", "next_cursor", "total_count"),
             "PlayerPage" to setOf("items", "next_cursor"),
+            "CategoryCounts" to setOf("pro", "nub"),
+            "PlayerStats" to setOf("steamid", "nickname", "last_seen_at", "first_seen_at", "last_run_at",
+                "maps", "personal_bests", "world_records", "runs"),
+            "NumberedPlayers" to setOf("page", "total_count", "total_pages", "items"),
+            "NumberedBests" to setOf("page", "total_count", "total_pages", "items", "player"),
             "RunPage" to setOf("items", "next_cursor"),
             "Problem" to setOf("title", "status", "detail"),
         )
@@ -379,14 +384,14 @@ class PublicRoutesTest {
     }
 
     @Test
-    fun `map pages reject invalid or ambiguous numbers and stay scoped to maps`() = testApplication {
+    fun `map pages reject invalid or ambiguous numbers and replay feeds remain cursor only`() = testApplication {
         setupAdminRoutes()
         seed("a", 1)
         seed("b", 1)
         val cursor = client.get("/v1/maps?limit=1").json().getValue("next_cursor").jsonPrimitive.content
 
         val invalid = listOf("0", "-1", "1.5", "2147483648", "1&page=2", "1&cursor=$cursor")
-            .map { client.get("/v1/maps?page=$it") } + client.get("/v1/players?page=2")
+            .map { client.get("/v1/maps?page=$it") } + client.get("/v1/replays?page=2")
 
         invalid.forEach { assertEquals(HttpStatusCode.BadRequest, it.status) }
     }
@@ -533,6 +538,110 @@ class PublicRoutesTest {
         )
         assertEquals(HttpStatusCode.NotFound, missing.status)
         assertEquals(404, missing.json()["status"]!!.jsonPrimitive.int)
+    }
+
+    @Test
+    fun `numbered players count only eligible records and search literal names across pages`() = testApplication {
+        setupAdminRoutes()
+        seed("kz_one", 1)
+        seed("kz_one", 1, "nub", wr = false)
+        seed("kz_one", 1, wr = false, best = false)
+        seed("kz_two", 1, pending = true)
+        val flagged = seed("kz_three", 1)
+        seed("other", 2, wr = false)
+        seed("waiting", 3, pending = true)
+        val joined = Instant.parse("2035-01-03T00:00:00Z")
+        transaction {
+            PlayersTable.update({ PlayersTable.steamid eq "STEAM_0:0:1" }) {
+                it[lastNickname] = "Player_100%"
+                it[lastSeenAt] = joined
+            }
+            MapRecordsTable.update({ MapRecordsTable.id eq flagged }) { it[MapRecordsTable.flagged] = true }
+        }
+
+        val first = client.get("/v1/players?page=1&search=PLayER&limit=1")
+        val page = first.json()
+        val row = page.getValue("items").jsonArray.single().jsonObject
+        val second = client.get(first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')).json()
+        val exact = client.get("/v1/players?page=1&search=_100%25&sort=-personal_bests").json()
+        val cached = client.get("/v1/players?page=1&search=PLayER&limit=1") {
+            header(HttpHeaders.IfNoneMatch, first.headers[HttpHeaders.ETag]!!)
+        }
+
+        assertEquals(JsonPrimitive(2), page["total_count"])
+        assertEquals(JsonPrimitive(2), page["total_pages"])
+        assertEquals(JsonPrimitive(2), second["page"])
+        assertEquals(JsonPrimitive("STEAM_0:0:2"), second.getValue("items").jsonArray.single().jsonObject["steamid"])
+        assertEquals(JsonPrimitive(1), exact["total_count"])
+        assertEquals(JsonPrimitive(joined.toString()), row["last_seen_at"])
+        assertEquals(JsonPrimitive(1), row["maps"])
+        assertEquals(Json.parseToJsonElement("""{"pro":1,"nub":1}"""), row["personal_bests"])
+        assertEquals(Json.parseToJsonElement("""{"pro":1,"nub":0}"""), row["world_records"])
+        assertEquals(Json.parseToJsonElement("""{"pro":2,"nub":1}"""), row["runs"])
+        assertEquals(HttpStatusCode.NotModified, cached.status)
+        assertFalse("is_banned" in row)
+    }
+
+    @Test
+    fun `personal best pages keep unfiltered stats for empty searches and mark standing world records`() = testApplication {
+        setupAdminRoutes()
+        val pro = seed("kz_one", 1)
+        seed("kz_one", 1, "nub", wr = false)
+        seed("kz_two", 1, wr = false)
+        val latest = Instant.parse("2035-01-02T00:00:00Z")
+        transaction { MapRecordsTable.update({ MapRecordsTable.id eq pro }) { it[createdAt] = latest } }
+        val url = "/v1/players/STEAM_0:0:1/personal-bests?page=1"
+
+        val all = client.get("$url&limit=1&sort=-submitted_at").json()
+        val filtered = client.get("$url&category=nub&search=KZ_ONE&sort=time").json()
+        val empty = client.get("$url&search=missing").json()
+        val run = all.getValue("items").jsonArray.single().jsonObject
+
+        assertEquals(JsonPrimitive(3), all["total_count"])
+        assertEquals(JsonPrimitive(true), run["is_world_record"])
+        assertEquals(JsonPrimitive(latest.toString()), run["submitted_at"])
+        assertEquals(JsonPrimitive(latest.toString()), all.getValue("player").jsonObject["last_seen_at"])
+        assertEquals(JsonPrimitive(false), filtered.getValue("items").jsonArray.single().jsonObject["is_world_record"])
+        assertEquals(all["player"], filtered["player"])
+        assertEquals(all["player"], empty["player"])
+        assertEquals(JsonPrimitive(0), empty["total_count"])
+    }
+
+    @Test
+    fun `numbered directory sorting breaks ties by SteamID and reflects a later join after cache expiry`() = testApplication {
+        val clock = TestTimeSource()
+        setupAdminRoutes(publicClock = clock)
+        seed("kz_one", 1)
+        seed("kz_one", 2, wr = false)
+        seed("kz_two", 2)
+        val url = "/v1/players?page=1&limit=1"
+        val joined = Instant.parse("2035-02-01T12:00:00Z")
+        transaction { PlayersTable.update { it[lastSeenAt] = joined } }
+
+        val first = client.get(url).json()
+        val byMaps = client.get("$url&sort=-maps&search=steam_0:0:").json()
+        transaction { PlayersTable.update({ PlayersTable.steamid eq "STEAM_0:0:2" }) { it[lastSeenAt] = joined + 5.minutes } }
+        clock += 16.seconds
+        val refreshed = client.get(url).json()
+        val pastEnd = client.get("/v1/players?page=2147483647").json()
+
+        fun onlyId(page: JsonObject) = page.getValue("items").jsonArray.single().jsonObject["steamid"]
+        assertEquals(JsonPrimitive("STEAM_0:0:1"), onlyId(first))
+        assertEquals(JsonPrimitive("STEAM_0:0:2"), onlyId(byMaps))
+        assertEquals(JsonPrimitive("STEAM_0:0:2"), onlyId(refreshed))
+        assertEquals(JsonPrimitive(2), pastEnd["total_count"])
+        assertEquals(JsonArray(emptyList()), pastEnd["items"])
+    }
+
+    @Test
+    fun `player page options are validated and isolated from cursor mode`() = testApplication {
+        setupAdminRoutes()
+        val queries = listOf("page=0", "page=1&cursor=x", "sort=maps", "search=x", "page=1&sort=unknown",
+            "page=1&page=2", "page=1&search=${"x".repeat(65)}")
+
+        val statuses = queries.map { client.get("/v1/players?$it").status }
+
+        assertTrue(statuses.all { it == HttpStatusCode.BadRequest })
     }
 
     @Test
