@@ -4,6 +4,7 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kz.global.api.domain.rankings.PlayerPageRequest
 import kz.global.api.domain.rankings.WorldRecordSort
 import kz.global.api.security.WsPayloadValidator
 import java.util.Base64
@@ -29,6 +30,7 @@ internal data class PublicQuery(
     val bestOnly: Boolean = false,
     val sort: WorldRecordSort = WorldRecordSort.default,
     val pageNumber: Int = 1,
+    val playerPage: PlayerPageRequest? = null,
 ) {
     val sortParameter get() = sort.parameter.takeUnless { sort == WorldRecordSort.default }
 
@@ -58,7 +60,8 @@ internal data class PublicQuery(
             }
             val allowed = when (resource) {
                 PublicResource.MAPS -> setOf("limit", "cursor", "page")
-                PublicResource.PLAYERS -> setOf("limit", "cursor")
+                PublicResource.PLAYERS -> setOf("limit", "cursor", "page", "search", "sort")
+                PublicResource.PERSONAL_BESTS -> setOf("limit", "cursor", "page", "search", "sort", "category")
                 PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay", "sort")
                 PublicResource.REPLAYS -> setOf("limit", "cursor", "category", "map", "best_only")
                 PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
@@ -78,12 +81,15 @@ internal data class PublicQuery(
             val bestOnly = parameters["best_only"]?.let {
                 it.toBooleanStrictOrNull() ?: invalid("best_only must be true or false")
             } ?: false
-            val sort = WorldRecordSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
             val pageNumber = parameters["page"]?.let {
                 if (parameters["cursor"] != null) invalid("Use either page or cursor")
                 it.toIntOrNull()?.takeIf { page -> page > 0 } ?: invalid("page must be a positive integer")
             } ?: 1
-            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort, pageNumber)
+            val playerResource = resource == PublicResource.PLAYERS || resource == PublicResource.PERSONAL_BESTS
+            val sort = if (playerResource) WorldRecordSort.default
+                else WorldRecordSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
+            val playerPage = if (playerResource) parsePlayerPage(resource, parameters, pageNumber, limit) else null
+            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort, pageNumber, playerPage)
             val token = parameters["cursor"] ?: return query
             if (token.length !in 1..2048) invalid("Invalid cursor")
             val parts = try {
@@ -106,6 +112,24 @@ internal data class PublicQuery(
             }
             if (!valid || parts.take(query.scope.size) != query.scope) invalid("Invalid cursor")
             return query.copy(after = keys)
+        }
+
+        private fun parsePlayerPage(
+            resource: PublicResource, parameters: Parameters, number: Int, limit: Int,
+        ): PlayerPageRequest? {
+            if (parameters["page"] == null) {
+                if (parameters["search"] != null || parameters["sort"] != null) invalid("search and sort require page")
+                return null
+            }
+            val directory = resource == PublicResource.PLAYERS
+            val sorts = if (directory) setOf("nickname", "last_seen", "personal_bests", "maps", "world_records")
+                else setOf("map", "time", "submitted_at")
+            val sort = parameters["sort"] ?: if (directory) "-last_seen" else "map"
+            if (sort.removePrefix("-") !in sorts) invalid("Invalid player sort")
+            val search = parameters["search"]?.trim()?.takeIf { it.isNotEmpty() }
+            val maxLength = if (directory) 64 else 255
+            if (search != null && (search.length > maxLength || search.any { it.isISOControl() })) invalid("Invalid search")
+            return PlayerPageRequest(number, limit, search, sort)
         }
 
         private fun invalid(detail: String): Nothing = throw InvalidPublicQuery(detail)

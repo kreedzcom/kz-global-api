@@ -98,7 +98,7 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
 
         call.response.header(HttpHeaders.CacheControl, "public, max-age=${maxAge - result.age.coerceIn(0, maxAge)}")
         call.response.header(HttpHeaders.ETag, result.etag)
-        result.next?.let { cursor ->
+        result.next?.let { next ->
             val params = Parameters.build {
                 query.category?.let { append("category", it) }
                 if (query.resource.acceptsMapFilter) query.subject?.let { append("map", it) }
@@ -106,7 +106,11 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
                 if (query.bestOnly) append("best_only", "true")
                 query.sortParameter?.let { append("sort", it) }
                 append("limit", query.limit.toString())
-                append("cursor", cursor)
+                if (query.playerPage != null) {
+                    query.playerPage.search?.let { append("search", it) }
+                    append("sort", query.playerPage.sort)
+                    append("page", next)
+                } else append("cursor", next)
             }
             call.response.header(HttpHeaders.Link, "<${call.request.path()}?${params.formUrlEncode()}>; rel=\"next\"")
         }
@@ -169,12 +173,20 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
             }
         }
         publicResource("/players", PublicResource.PLAYERS) { query ->
-            reads.collection(this, query) {
+            if (query.playerPage != null) {
+                reads.cached(this, query, nextCursor = { it.nextPage() }) {
+                    reads.rankings.playerDirectory(query.playerPage)
+                }
+            } else reads.collection(this, query) {
                 query.page(reads.rankings.players(query.after.firstOrNull(), query.limit + 1)) { listOf(it.steamid) }
             }
         }
         publicResource("/players/{steamid}/personal-bests", PublicResource.PERSONAL_BESTS) { query ->
-            reads.collection(this, query) {
+            if (query.playerPage != null) {
+                reads.cached(this, query, nextCursor = { it.nextPage() }) {
+                    reads.rankings.personalBestPage(query.subject!!, query.category, query.playerPage)
+                }
+            } else reads.collection(this, query) {
                 query.page(reads.rankings.personalBests(query.subject!!, query.category, query.after, query.limit + 1)) {
                     listOf(it.map, it.category)
                 }
