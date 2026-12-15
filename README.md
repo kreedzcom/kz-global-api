@@ -7,6 +7,12 @@
 
 Global record backend for CS 1.6 KZ (Kreedz). Game servers running the [cs16kz](https://github.com/nquinquenel/cs16kz) plugin connect via WebSocket to submit runs, fetch map records, and receive world record broadcasts.
 
+## Contributing
+
+Found a ranking bug or have an idea for the API? [Search GitHub issues](https://github.com/kreedzcom/kz-global-api/issues) and add a report or suggestion. You can also help by checking examples in the [public API docs](docs/public-api.md) or submitting a fix.
+
+Start with the [contributing guide](CONTRIBUTING.md) for what to include in a report, how to run tests with JDK 25, and how to open a pull request. The regular test suite runs without Docker or a configured `.env`.
+
 ## Getting started
 
 ```bash
