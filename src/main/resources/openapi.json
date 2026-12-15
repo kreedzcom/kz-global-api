@@ -197,9 +197,12 @@
     },
     "/v1/world-records": {
       "get": {
-        "summary": "List current world records by map and category",
+        "summary": "List current world records",
         "operationId": "getWorldRecords",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/worldRecordSort"
+          },
           {
             "$ref": "#/components/parameters/hasReplay"
           },
@@ -291,9 +294,12 @@
         }
       },
       "head": {
-        "summary": "List current world records by map and category",
+        "summary": "List current world records",
         "operationId": "headWorldRecords",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/worldRecordSort"
+          },
           {
             "$ref": "#/components/parameters/hasReplay"
           },
@@ -1670,6 +1676,19 @@
           "type": "string",
           "format": "uuid"
         }
+      },
+      "worldRecordSort": {
+        "name": "sort",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "default": "map",
+          "enum": [
+            "map", "-map", "jumper", "-jumper", "category", "-category",
+            "time", "-time", "checkpoints", "-checkpoints", "gochecks", "-gochecks"
+          ]
+        },
+        "description": "Prefix with - for descending order. Jumper sorts by nickname. Ties use ascending map name and category. Keep the same sort when following a cursor."
       },
       "hasReplay": {
         "name": "has_replay",

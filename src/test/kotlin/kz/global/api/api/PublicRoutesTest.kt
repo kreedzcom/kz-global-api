@@ -85,6 +85,110 @@ class PublicRoutesTest {
     private suspend fun HttpResponse.json() = Json.parseToJsonElement(bodyAsText()).jsonObject
 
     @Test
+    fun `Best Times sorts all columns in both directions across page boundaries`() = testApplication {
+        setupAdminRoutes()
+        val a = seed("a", 3)
+        val b = seed("a", 1, "nub")
+        val c = seed("b", 1)
+        val d = seed("c", 2, "nub")
+        transaction {
+            PlayersTable.update({ PlayersTable.steamid eq "STEAM_0:0:3" }) { it[lastNickname] = "Alice" }
+            MapRecordsTable.update({ MapRecordsTable.id eq b }) {
+                it[timeMs] = 900
+                it[checkpoints] = 12
+                it[gochecks] = 2
+            }
+            MapRecordsTable.update({ MapRecordsTable.id eq d }) {
+                it[timeMs] = 12_000
+                it[checkpoints] = 3
+                it[gochecks] = 10
+            }
+        }
+        val orders = mapOf(
+            "map" to listOf(b, a, c, d), "-map" to listOf(d, c, b, a),
+            "jumper" to listOf(a, b, c, d), "-jumper" to listOf(d, b, c, a),
+            "category" to listOf(b, d, a, c), "-category" to listOf(a, c, b, d),
+            "time" to listOf(b, a, c, d), "-time" to listOf(d, a, c, b),
+            "checkpoints" to listOf(a, c, d, b), "-checkpoints" to listOf(b, d, a, c),
+            "gochecks" to listOf(a, c, b, d), "-gochecks" to listOf(d, b, a, c),
+        )
+
+        for ((sort, expected) in orders) {
+            var url = "/v1/world-records?limit=1&sort=$sort"
+            val ids = expected.map {
+                val response = client.get(url)
+                assertEquals(HttpStatusCode.OK, response.status, url)
+                url = response.headers[HttpHeaders.Link]?.substringAfter('<')?.substringBefore('>').orEmpty()
+                if (url.isNotEmpty() && sort != "map") assertContains(url, "sort=$sort")
+                response.json().getValue("items").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content
+            }
+
+            assertEquals(expected.map(Uuid::toString), ids, sort)
+            assertEquals("", url, sort)
+        }
+    }
+
+    @Test
+    fun `existing map cursors work with both implicit and explicit default sort`() = testApplication {
+        setupAdminRoutes()
+        seed("a", 1)
+        val nextId = seed("b", 2)
+        val cursor = PublicQuery.parse(PublicResource.WORLD_RECORDS, null, Parameters.Empty).cursor(listOf("a", "pro"))
+
+        val implicit = client.get("/v1/world-records?cursor=$cursor")
+        val explicit = client.get("/v1/world-records?cursor=$cursor&sort=map")
+        val descending = client.get("/v1/world-records?cursor=$cursor&sort=-map")
+
+        assertEquals(implicit.json(), explicit.json())
+        assertEquals(nextId.toString(), implicit.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(HttpStatusCode.BadRequest, descending.status)
+    }
+
+    @Test
+    fun `Best Times preserves sort and filters and rejects mismatched cursors`() = testApplication {
+        setupAdminRoutes()
+        val firstId = seed("b", 1, "nub")
+        val lastId = seed("a", 2, "nub")
+        val pruned = seed("c", 1, "nub")
+        seed("a", 1)
+        seed("d", 3, "nub", pending = true)
+        transaction {
+            MapRecordsTable.update({ MapRecordsTable.id eq firstId }) { it[timeMs] = 15_000 }
+            MapRecordsTable.update({ MapRecordsTable.id eq pruned }) { it[replayR2Key] = null }
+        }
+
+        val first = client.get("/v1/world-records?category=nub&has_replay=true&sort=-time&limit=1")
+        val link = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
+        val last = client.get(link).json()
+        val reversed = client.get(link.replace("sort=-time", "sort=time"))
+        val changed = client.get(link.replace("sort=-time", "sort=-checkpoints"))
+        val unfiltered = client.get(link.replace("has_replay=true&", ""))
+
+        assertContains(link, "sort=-time")
+        assertContains(link, "category=nub")
+        assertContains(link, "has_replay=true")
+        assertEquals(firstId.toString(), first.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(lastId.toString(), last["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, last["next_cursor"])
+        for (response in listOf(reversed, changed, unfiltered)) assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `only world records accept a single supported sort and a valid sort key`() = testApplication {
+        setupAdminRoutes()
+        val query = PublicQuery.parse(PublicResource.WORLD_RECORDS, null, parametersOf("sort", "time"))
+        val malformed = query.cursor(listOf("invalid", "a", "pro"))
+        val invalid = listOf(
+            "world-records?sort=unknown", "world-records?sort=--time", "world-records?sort=time&sort=map",
+            "world-records?sort=time&cursor=$malformed", "replays?sort=time", "players?sort=jumper",
+        )
+
+        val responses = invalid.map { client.get("/v1/$it") }
+
+        responses.forEachIndexed { index, response -> assertEquals(HttpStatusCode.BadRequest, response.status, invalid[index]) }
+    }
+
+    @Test
     fun `record HEAD describes the UTF-8 GET representation and has an empty body`() = testApplication {
         setupAdminRoutes()
         val id = seed("ranked", 1)

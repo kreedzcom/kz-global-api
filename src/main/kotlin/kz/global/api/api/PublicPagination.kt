@@ -4,6 +4,7 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kz.global.api.domain.rankings.WorldRecordSort
 import kz.global.api.security.WsPayloadValidator
 import java.util.Base64
 import kotlin.time.Instant
@@ -26,13 +27,17 @@ internal data class PublicQuery(
     val after: List<String>,
     val replaysOnly: Boolean = false,
     val bestOnly: Boolean = false,
+    val sort: WorldRecordSort = WorldRecordSort.default,
 ) {
+    val sortParameter get() = sort.parameter.takeUnless { sort == WorldRecordSort.default }
+
     private val scope get() = buildList {
         add(resource.name)
         add(subject.orEmpty())
         add(category.orEmpty())
         if (replaysOnly) add("has_replay")
         if (bestOnly) add("best_only")
+        sortParameter?.let { add("sort=$it") }
     }
 
     fun cursor(keys: List<String>): String = Base64.getUrlEncoder().withoutPadding()
@@ -52,7 +57,7 @@ internal data class PublicQuery(
             }
             val allowed = when (resource) {
                 PublicResource.MAPS, PublicResource.PLAYERS -> setOf("limit", "cursor")
-                PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay")
+                PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay", "sort")
                 PublicResource.REPLAYS -> setOf("limit", "cursor", "category", "map", "best_only")
                 PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
                 PublicResource.REPLAY -> setOf("category")
@@ -71,7 +76,8 @@ internal data class PublicQuery(
             val bestOnly = parameters["best_only"]?.let {
                 it.toBooleanStrictOrNull() ?: invalid("best_only must be true or false")
             } ?: false
-            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly)
+            val sort = WorldRecordSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
+            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort)
             val token = parameters["cursor"] ?: return query
             if (token.length !in 1..2048) invalid("Invalid cursor")
             val parts = try {
@@ -83,7 +89,8 @@ internal data class PublicQuery(
             val valid = when (resource) {
                 PublicResource.MAPS -> keys.size == 1 && WsPayloadValidator.validateMapName(keys[0]) == null
                 PublicResource.PLAYERS -> keys.size == 1 && keys[0].length in 1..32
-                PublicResource.WORLD_RECORDS, PublicResource.PERSONAL_BESTS -> keys.size == 2 && WsPayloadValidator.validateMapName(keys[0]) == null &&
+                PublicResource.WORLD_RECORDS -> sort.validCursor(keys, category)
+                PublicResource.PERSONAL_BESTS -> keys.size == 2 && WsPayloadValidator.validateMapName(keys[0]) == null &&
                     keys[1] in setOf("pro", "nub") && (category == null || category == keys[1])
                 PublicResource.LEADERBOARD -> keys.size == 2 && keys[0].toLongOrNull() != null &&
                     keys[1].length in 1..32

@@ -17,31 +17,36 @@ import kotlin.uuid.Uuid
 class PostgresMigrationTest {
 
     @Test
-    fun `recent replay indexes exist on fresh and upgraded schemas`() {
+    fun `public ranking indexes exist on fresh and upgraded schemas`() {
         val url = checkNotNull(System.getenv("KZ_TEST_POSTGRES_URL"))
         val user = checkNotNull(System.getenv("KZ_TEST_POSTGRES_USER"))
         val password = checkNotNull(System.getenv("KZ_TEST_POSTGRES_PASSWORD"))
 
-        for (upgrade in listOf(false, true)) {
+        for (previous in listOf(null, "10", "11")) {
             val schema = "replays_${Uuid.random().toHexString()}"
             val schemaUrl = url + (if ('?' in url) "&" else "?") + "currentSchema=$schema"
             val flyway = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
                 .cleanDisabled(false).load()
             try {
-                if (upgrade) {
+                if (previous != null) {
                     Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
-                        .target("10").load().migrate()
+                        .target(previous).load().migrate()
                 }
 
                 flyway.migrate()
                 val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
 
-                assertEquals("11", flyway.info().current().version.version)
+                assertEquals("12", flyway.info().current().version.version)
                 transaction(database) {
-                    exec("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'map_record'") { rows ->
+                    exec("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()") { rows ->
                         val indexes = buildSet { while (rows.next()) add(rows.getString(1)) }
                         assertTrue("idx_map_record_recent_replays" in indexes)
                         assertTrue("idx_map_record_recent_replays_by_map" in indexes)
+                        assertTrue("idx_world_record_category_map" in indexes)
+                        assertTrue("idx_world_record_record_id" in indexes)
+                        assertTrue("idx_player_nickname" in indexes)
+                        assertTrue("idx_map_record_checkpoints" in indexes)
+                        assertTrue("idx_map_record_gochecks" in indexes)
                     }
                 }
             } finally {
@@ -91,6 +96,7 @@ class PostgresMigrationTest {
             }
 
             Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("9").load().migrate()
+            Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("11").load().migrate()
             flyway.migrate()
             transaction(database) {
                 exec("""

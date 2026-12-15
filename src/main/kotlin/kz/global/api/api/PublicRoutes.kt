@@ -104,6 +104,7 @@ private class PublicReads(val rankings: PublicRankings, maxConcurrent: Int, regi
                 if (query.resource.acceptsMapFilter) query.subject?.let { append("map", it) }
                 if (query.replaysOnly) append("has_replay", "true")
                 if (query.bestOnly) append("best_only", "true")
+                query.sortParameter?.let { append("sort", it) }
                 append("limit", query.limit.toString())
                 append("cursor", cursor)
             }
@@ -139,9 +140,10 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
         }
         publicResource("/world-records", PublicResource.WORLD_RECORDS) { query ->
             reads.collection(this, query) {
-                query.page(reads.rankings.worldRecords(query.subject, query.category, query.after, query.limit + 1, query.replaysOnly)) {
-                    listOf(it.map, it.category)
-                }
+                val runs = reads.rankings.worldRecords(
+                    query.subject, query.category, query.after, query.limit + 1, query.replaysOnly, query.sort,
+                )
+                query.page(runs, query.sort::cursorKeys)
             }
         }
         publicResource("/replays", PublicResource.REPLAYS) { query ->

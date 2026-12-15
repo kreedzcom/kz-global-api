@@ -87,6 +87,7 @@ class PublicRankings {
 
     suspend fun worldRecords(
         map: String?, category: String?, after: List<String>, count: Int, replaysOnly: Boolean = false,
+        sort: WorldRecordSort = WorldRecordSort.default,
     ): List<RankedRun> = read {
         (wr innerJoin runs innerJoin players).select(runFields() + wr.category)
             .where { runs.leaderboardEligible() }
@@ -94,11 +95,8 @@ class PublicRankings {
                 if (map != null) andWhere { wr.mapName eq map }
                 if (replaysOnly) andWhere { runs.replayR2Key.isNotNull() }
                 if (category != null) andWhere { wr.category eq category }
-                if (after.isNotEmpty()) andWhere {
-                    (wr.mapName greater after[0]) or ((wr.mapName eq after[0]) and (wr.category greater after[1]))
-                }
+                sort.applyTo(this, after)
             }
-            .orderBy(wr.mapName to SortOrder.ASC, wr.category to SortOrder.ASC)
             .limit(count).map { run(it, it[wr.category]) }
     }
 

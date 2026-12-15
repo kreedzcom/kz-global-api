@@ -4,6 +4,8 @@ Public pages use the world record primary key for map/category order. Migration 
 
 Migration V11 adds indexes for recent replays by eligibility flags, submission time, and run ID. The second index starts with the map name for exact-map filtering.
 
+Migration V12 adds indexes for Best Times sorting by category and map, player nickname, checkpoints, and gochecks. An index on `world_record.record_id` supports looking up the current record from a run. Map and time sorts use existing indexes.
+
 PostgreSQL in production. Flyway manages all migrations from `src/main/resources/db/migration/`.  
 H2 (PostgreSQL compatibility mode) is used in tests — see `TestDatabase` in `src/test`.
 
