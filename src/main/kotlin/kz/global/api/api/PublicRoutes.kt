@@ -135,7 +135,9 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
         }
         publicResource("/maps", PublicResource.MAPS) { query ->
             reads.collection(this, query) {
-                query.page(reads.rankings.maps(query.after.firstOrNull(), query.limit + 1)) { listOf(it.name) }
+                val offset = (query.pageNumber - 1L) * query.limit
+                val maps = reads.rankings.maps(query.after.firstOrNull(), query.limit + 1, offset)
+                query.page(maps.items) { listOf(it.name) }.copy(totalCount = maps.totalCount)
             }
         }
         publicResource("/world-records", PublicResource.WORLD_RECORDS) { query ->

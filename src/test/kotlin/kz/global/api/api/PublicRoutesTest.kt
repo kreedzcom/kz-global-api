@@ -234,7 +234,7 @@ class PublicRoutesTest {
             "RankedMap" to setOf("name"),
             "RankedPlayer" to setOf("steamid", "nickname"),
             "RankedOverview" to setOf("ranked_maps", "ranked_players", "world_records", "world_record_replays"),
-            "MapPage" to setOf("items", "next_cursor"),
+            "MapPage" to setOf("items", "next_cursor", "total_count"),
             "PlayerPage" to setOf("items", "next_cursor"),
             "RunPage" to setOf("items", "next_cursor"),
             "Problem" to setOf("title", "status", "detail"),
@@ -351,6 +351,44 @@ class PublicRoutesTest {
         assertEquals(tied.map(Uuid::toString).sortedDescending(), ids)
         assertEquals(JsonNull, next["next_cursor"])
         assertEquals(HttpStatusCode.BadRequest, wrongScope.status)
+    }
+
+    @Test
+    fun `numbered map pages count distinct eligible maps and support cursor continuation`() = testApplication {
+        setupAdminRoutes()
+        seed("a", 1)
+        seed("a", 2, "nub")
+        seed("b", 1, pending = true)
+        seed("c", 1)
+        seed("d", 1, "nub")
+
+        val first = client.get("/v1/maps?limit=1").json()
+        val second = client.get("/v1/maps?limit=1&page=2")
+        val last = client.get(second.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')).json()
+        val partial = client.get("/v1/maps?limit=2&page=2").json()
+        val outside = client.get("/v1/maps?limit=20&page=2147483647").json()
+
+        fun names(page: JsonObject) = page.getValue("items").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+        assertEquals(listOf("a"), names(first))
+        assertEquals(listOf("c"), names(second.json()))
+        assertEquals(listOf("d"), names(last))
+        assertEquals(last, partial)
+        assertEquals(JsonNull, last["next_cursor"])
+        assertTrue(names(outside).isEmpty())
+        for (page in listOf(first, second.json(), last, outside)) assertEquals(JsonPrimitive(3), page["total_count"])
+    }
+
+    @Test
+    fun `map pages reject invalid or ambiguous numbers and stay scoped to maps`() = testApplication {
+        setupAdminRoutes()
+        seed("a", 1)
+        seed("b", 1)
+        val cursor = client.get("/v1/maps?limit=1").json().getValue("next_cursor").jsonPrimitive.content
+
+        val invalid = listOf("0", "-1", "1.5", "2147483648", "1&page=2", "1&cursor=$cursor")
+            .map { client.get("/v1/maps?page=$it") } + client.get("/v1/players?page=2")
+
+        invalid.forEach { assertEquals(HttpStatusCode.BadRequest, it.status) }
     }
 
     @Test

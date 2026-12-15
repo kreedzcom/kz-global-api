@@ -18,6 +18,9 @@
         "operationId": "getMaps",
         "parameters": [
           {
+            "$ref": "#/components/parameters/mapPage"
+          },
+          {
             "$ref": "#/components/parameters/limit"
           },
           {
@@ -102,6 +105,9 @@
         "summary": "List ranked maps by name",
         "operationId": "headMaps",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/mapPage"
+          },
           {
             "$ref": "#/components/parameters/limit"
           },
@@ -1634,6 +1640,16 @@
           "default": false
         }
       },
+      "mapPage": {
+        "name": "page",
+        "in": "query",
+        "description": "One-based page of ranked maps at the requested limit. Omit when using cursor.",
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1
+        }
+      },
       "cursor": {
         "name": "cursor",
         "in": "query",
@@ -1935,9 +1951,16 @@
         "type": "object",
         "required": [
           "items",
-          "next_cursor"
+          "next_cursor",
+          "total_count"
         ],
         "properties": {
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Distinct ranked maps across all pages."
+          },
           "items": {
             "type": "array",
             "items": {

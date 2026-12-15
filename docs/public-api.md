@@ -3,7 +3,7 @@
 Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. Each public map has an eligible global world record.
 
 - `GET /v1/overview` returns aggregate counts for ranked maps, ranked players, current world records, and current world records with a retained replay. The counts can be cached for up to five minutes.
-- `GET /v1/maps` lists ranked maps by name.
+- `GET /v1/maps` lists ranked maps by name. Each response includes `total_count`, the number of distinct ranked maps across all pages. Use `?page=2&limit=20` to jump to maps 21 through 40. Pages start at 1. A page beyond the last returns an empty list and the total. Use either `page` or `cursor` in a request.
 - `GET /v1/world-records` lists current records by map name and category by default. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only world records with an associated replay. Set `sort` to `map`, `jumper` (nickname), `category`, `time`, `checkpoints`, or `gochecks`. Prefix the field with `-` for descending order, as in `sort=-time`. Ties use ascending map name and category.
 - `GET /v1/replays` lists eligible runs with retained replays, including runs outside the current best-time tables. Filter by `category` or an exact `map` name. Set `best_only=true` to limit the feed to current Best Times. Each item includes `submitted_at` in UTC. Results sort newest first by submission time, then by run ID descending. Use `/v1/records/{id}/replay` to watch a specific run.
 - `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.

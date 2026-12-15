@@ -14,6 +14,8 @@ import kotlin.uuid.Uuid
 @Serializable
 data class RankedMap(val name: String)
 
+data class RankedMapList(val items: List<RankedMap>, val totalCount: Long)
+
 @Serializable
 data class RankedPlayer(val steamid: String, val nickname: String)
 
@@ -79,10 +81,13 @@ class PublicRankings {
         RankedOverview(totals[mapCount], rankedPlayers().count(), totals[recordCount], totals[replayCount])
     }
 
-    suspend fun maps(after: String?, count: Int): List<RankedMap> = read {
-        eligibleWorldRecords().withDistinct()
+    suspend fun maps(after: String?, count: Int, offset: Long): RankedMapList = read {
+        val total = eligibleWorldRecords().withDistinct().count()
+        if (offset >= total) return@read RankedMapList(emptyList(), total)
+        val items = eligibleWorldRecords().withDistinct()
             .apply { if (after != null) andWhere { wr.mapName greater after } }
-            .orderBy(wr.mapName).limit(count).map { RankedMap(it[wr.mapName]) }
+            .orderBy(wr.mapName).limit(count).offset(offset).map { RankedMap(it[wr.mapName]) }
+        RankedMapList(items, total)
     }
 
     suspend fun worldRecords(

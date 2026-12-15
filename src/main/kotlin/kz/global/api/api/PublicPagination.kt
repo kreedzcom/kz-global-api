@@ -28,6 +28,7 @@ internal data class PublicQuery(
     val replaysOnly: Boolean = false,
     val bestOnly: Boolean = false,
     val sort: WorldRecordSort = WorldRecordSort.default,
+    val pageNumber: Int = 1,
 ) {
     val sortParameter get() = sort.parameter.takeUnless { sort == WorldRecordSort.default }
 
@@ -56,7 +57,8 @@ internal data class PublicQuery(
                 else -> Unit
             }
             val allowed = when (resource) {
-                PublicResource.MAPS, PublicResource.PLAYERS -> setOf("limit", "cursor")
+                PublicResource.MAPS -> setOf("limit", "cursor", "page")
+                PublicResource.PLAYERS -> setOf("limit", "cursor")
                 PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay", "sort")
                 PublicResource.REPLAYS -> setOf("limit", "cursor", "category", "map", "best_only")
                 PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
@@ -77,7 +79,11 @@ internal data class PublicQuery(
                 it.toBooleanStrictOrNull() ?: invalid("best_only must be true or false")
             } ?: false
             val sort = WorldRecordSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
-            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort)
+            val pageNumber = parameters["page"]?.let {
+                if (parameters["cursor"] != null) invalid("Use either page or cursor")
+                it.toIntOrNull()?.takeIf { page -> page > 0 } ?: invalid("page must be a positive integer")
+            } ?: 1
+            val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort, pageNumber)
             val token = parameters["cursor"] ?: return query
             if (token.length !in 1..2048) invalid("Invalid cursor")
             val parts = try {
@@ -107,7 +113,11 @@ internal data class PublicQuery(
 }
 
 @Serializable
-internal data class PublicPage<T>(val items: List<T>, @SerialName("next_cursor") val nextCursor: String?)
+internal data class PublicPage<T>(
+    val items: List<T>,
+    @SerialName("next_cursor") val nextCursor: String?,
+    @SerialName("total_count") val totalCount: Long? = null,
+)
 
 internal fun <T> PublicQuery.page(rows: List<T>, keys: (T) -> List<String>): PublicPage<T> {
     val items = rows.take(limit)
