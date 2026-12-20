@@ -168,13 +168,17 @@ In the database, `type` may be stored as a name (`bhop`, `climb`, …) or numeri
 }
 ```
 
-The API upserts the player row and responds with:
+The API checks the ban status on every valid join and echoes the message ID in its response.
+For example, an admitted player receives the following payload.
 
 ```json
 { "steamid": "STEAM_0:0:12345", "is_banned": false }
 ```
 
-(`is_banned` is always `false` in the current implementation — ban logic is planned.)
+The API tracks each Steam ID once per server WebSocket session. A repeat join refreshes the
+nickname and last-seen time without counting another join. A banned player receives
+`is_banned: true` and is excluded from the roster, including if a ban took effect since the last join.
+After a reconnect the plugin announces the current players to the new session.
 
 ### `PLAYER_LEAVE` (4)
 
@@ -182,6 +186,7 @@ The API upserts the player row and responds with:
 { "steamid": "STEAM_0:0:12345" }
 ```
 
+The API removes the Steam ID if present. Repeated or unknown leaves have no effect.
 No response is sent.
 
 ---

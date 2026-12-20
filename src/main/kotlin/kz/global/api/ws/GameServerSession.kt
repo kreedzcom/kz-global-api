@@ -36,16 +36,17 @@ class GameServerSession(
 
     val playerCount: Int get() = _playerCount.get()
 
-    suspend fun addPlayer(player: ConnectedPlayer) = mutex.withLock {
-        if (_players.put(player.steamid, player) == null) {
-            _playerCount.incrementAndGet()
-        }
+    /** Refreshes the player details and returns true only for a new presence in this session. */
+    suspend fun addPlayer(player: ConnectedPlayer): Boolean = mutex.withLock {
+        val added = _players.put(player.steamid, player) == null
+        if (added) _playerCount.incrementAndGet()
+        added
     }
 
-    suspend fun removePlayer(steamid: String) = mutex.withLock {
-        if (_players.remove(steamid) != null) {
-            _playerCount.decrementAndGet()
-        }
+    suspend fun removePlayer(steamid: String): Boolean = mutex.withLock {
+        val removed = _players.remove(steamid) != null
+        if (removed) _playerCount.decrementAndGet()
+        removed
     }
 
     suspend fun players(): List<ConnectedPlayer> = mutex.withLock { _players.values.toList() }

@@ -14,7 +14,7 @@ class PlayerLeaveHandler(
 
     suspend fun handle(session: GameServerSession, envelope: WsEnvelope) {
         val payload = json.decodeFromJsonElement(PlayerLeavePayload.serializer(), envelope.data)
-        session.removePlayer(payload.steamid)
+        if (!session.removePlayer(payload.steamid)) return
         metrics.recordPlayerLeave(session.serverId)
         log.debug("Server {}: player {} left", session.serverId, payload.steamid)
     }

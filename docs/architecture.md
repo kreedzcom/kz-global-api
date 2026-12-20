@@ -321,8 +321,8 @@ Key metrics:
 | `kz_connected_servers` | Gauge | Live count of connected game servers |
 | `kz_connected_players` | Gauge | Live count of players connected across all game servers |
 | `kz_connected_players_by_server` | Gauge | Live player count per game server (`server_id` label) |
-| `kz_player_joins_total` | Counter | Player join events (`server_id`, `banned` labels) |
-| `kz_player_leaves_total` | Counter | Player leave events (`server_id` label) |
+| `kz_player_joins_total` | Counter | Additions to the session roster (`banned=false`) or denied join attempts (`banned=true`), by `server_id` |
+| `kz_player_leaves_total` | Counter | Removals from the session roster, by `server_id`. Duplicate and unknown leaves are ignored. |
 | `kz_records_rejected_total` | Counter | Rejected or duplicate run submissions (`reason` label) |
 
 ### Structured logging
