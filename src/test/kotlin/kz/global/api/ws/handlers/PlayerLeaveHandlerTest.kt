@@ -49,6 +49,7 @@ class PlayerLeaveHandlerTest {
         handler.handle(session, envelope(PlayerLeavePayload("STEAM_0:0:999")))
 
         assertTrue(session.players().isEmpty())
+        assertEquals(0.0, meterRegistry.counter("kz_player_leaves_total", "server_id", "1").count())
     }
 
     @Test
@@ -62,12 +63,16 @@ class PlayerLeaveHandlerTest {
     }
 
     @Test
-    fun `handle increments player leave metric`() = runTest {
+    fun `repeated leaves count once and keep other players connected`() = runTest {
         val (session, _) = mockSession()
         session.addPlayer(ConnectedPlayer("STEAM_0:0:1", "Alpha"))
+        val other = ConnectedPlayer("STEAM_0:0:2", "Beta")
+        session.addPlayer(other)
 
-        handler.handle(session, envelope(PlayerLeavePayload("STEAM_0:0:1")))
+        repeat(2) { handler.handle(session, envelope(PlayerLeavePayload("STEAM_0:0:1"))) }
 
+        assertEquals(listOf(other), session.players())
+        assertEquals(1, session.playerCount)
         assertEquals(
             1.0,
             meterRegistry.counter(

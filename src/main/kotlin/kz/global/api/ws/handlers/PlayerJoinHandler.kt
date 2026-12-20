@@ -32,8 +32,6 @@ class PlayerJoinHandler(
         }
 
         val isBanned = playerBanService.isBanned(payload.steamid)
-        metrics.recordPlayerJoin(session.serverId, isBanned)
-
         if (!isBanned) {
             val now = Clock.System.now()
             suspendTransaction {
@@ -43,9 +41,16 @@ class PlayerJoinHandler(
                     it[lastSeenAt] = now
                 }
             }
-            session.addPlayer(ConnectedPlayer(payload.steamid, payload.nickname))
-            log.debug("Server {}: player {} ({}) joined", session.serverId, payload.steamid, payload.nickname)
+            if (session.addPlayer(ConnectedPlayer(payload.steamid, payload.nickname))) {
+                metrics.recordPlayerJoin(session.serverId, banned = false)
+                log.debug("Server {}: player {} ({}) joined", session.serverId, payload.steamid, payload.nickname)
+            }
         } else {
+            // A presence refresh may be the first message after a ban.
+            if (session.removePlayer(payload.steamid)) {
+                metrics.recordPlayerLeave(session.serverId)
+            }
+            metrics.recordPlayerJoin(session.serverId, banned = true)
             log.info("Server {}: banned player {} attempted join", session.serverId, payload.steamid)
         }
 
