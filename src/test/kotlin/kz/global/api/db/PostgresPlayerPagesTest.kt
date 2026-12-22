@@ -35,7 +35,7 @@ class PostgresPlayerPagesTest {
                     FROM player CROSS JOIN map CROSS JOIN generate_series(1,2) attempt
                 """.trimIndent())
                 exec("INSERT INTO best_pro_record SELECT player_steamid, map_name, id FROM map_record WHERE time_ms = 10001")
-                exec("INSERT INTO world_record SELECT map_name, 'pro', record_id FROM best_pro_record WHERE player_steamid = 'STEAM_0:0:1'")
+                exec("INSERT INTO global_best_time SELECT map_name, 'pro', record_id FROM best_pro_record WHERE player_steamid = 'STEAM_0:0:1'")
                 exec("ANALYZE map_record")
                 exec("ANALYZE best_pro_record")
                 exec("ANALYZE player")
@@ -43,12 +43,12 @@ class PostgresPlayerPagesTest {
             val rankings = PublicRankings()
 
             val directory = runBlocking { rankings.playerDirectory(PlayerPageRequest(80, 25, null, "-last_seen")) }
-            val leaders = runBlocking { rankings.playerDirectory(PlayerPageRequest(1, 25, "RUNNER_", "-world_records")) }
+            val leaders = runBlocking { rankings.playerDirectory(PlayerPageRequest(1, 25, "RUNNER_", "-global_best_times")) }
             val bests = runBlocking { rankings.personalBestPage("STEAM_0:0:1", "pro", PlayerPageRequest(2, 10, "kz_", "time")) }
 
             assertEquals(2000L, directory.totalCount)
             assertEquals(25, directory.items.size)
-            assertEquals(25L, leaders.items.first().worldRecords.pro)
+            assertEquals(25L, leaders.items.first().globalBestTimes.pro)
             assertEquals(50L, leaders.items.first().runs.pro)
             assertEquals(leaders.items.first(), bests.player)
             assertEquals(25L, bests.totalCount)

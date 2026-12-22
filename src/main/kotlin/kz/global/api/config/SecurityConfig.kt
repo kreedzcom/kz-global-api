@@ -19,7 +19,7 @@ data class SecurityConfig(
     val wantPlayerRecordsDefaultLimit: Int,
     val wantPlayerRecordsMaxLimit: Int,
     val eventLogRetentionDays: Long,
-    val maxWrImprovementRatio: Double?,
+    val maxGlobalBestTimeImprovementRatio: Double?,
     val maxBufferedReplayBytes: Long = 256L * 1024 * 1024,
     val trustedGameServerProxies: Set<InetAddress> = emptySet(),
 )
@@ -41,7 +41,7 @@ fun ApplicationConfig.loadSecurityConfig(): SecurityConfig = SecurityConfig(
     eventLogRetentionDays = longProp("security.eventLogRetentionDays", 90),
     trustedGameServerProxies = propertyOrNull("security.trustedGameServerProxies")?.getString().orEmpty()
         .split(',').map(String::trim).filter(String::isNotEmpty).map(InetAddress::ofLiteral).toSet(),
-    maxWrImprovementRatio = propertyOrNull("security.maxWrImprovementRatio")?.getString()?.toDoubleOrNull(),
+    maxGlobalBestTimeImprovementRatio = propertyOrNull("security.maxGlobalBestTimeImprovementRatio")?.getString()?.toDoubleOrNull(),
 )
 
 private fun ApplicationConfig.longProp(path: String, default: Long): Long =

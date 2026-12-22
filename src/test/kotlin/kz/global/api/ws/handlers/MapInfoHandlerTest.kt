@@ -75,7 +75,7 @@ class MapInfoHandlerTest {
             }
             PlayersTable.upsert(PlayersTable.steamid) {
                 it[steamid] = "STEAM_0:0:1"
-                it[lastNickname] = "WrHolder"
+                it[lastNickname] = "GlobalBestHolder"
             }
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
@@ -84,14 +84,14 @@ class MapInfoHandlerTest {
                 it[mapName] = "kz_canyon"
                 it[timeMs] = 28_000L
                 it[checkpoints] = 12
-                it[gochecks] = 0
+                it[gochecks] = 1
                 it[localUid] = "uid-mi"
                 it[MapRecordsTable.pluginVersionId] = pvId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_canyon"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
         val handler = MapInfoHandler(broadcastService())
@@ -104,6 +104,8 @@ class MapInfoHandlerTest {
         assertEquals(MsgType.MAP_INFO, frames.single().msgType)
         assertEquals(7L, frames.single().msgId)
         val data = frames.single().data.jsonObject
+        assertEquals("STEAM_0:0:1", data.getValue("global_best_nub_steamid").jsonPrimitive.content)
+        assertEquals("28000", data.getValue("global_best_nub_time_ms").jsonPrimitive.content)
         assertEquals("1", data["type"]!!.jsonPrimitive.content)
         assertEquals("2", data["length"]!!.jsonPrimitive.content)
         assertEquals("4", data["difficulty"]!!.jsonPrimitive.content)

@@ -163,7 +163,7 @@ class ReplayChunkHandlerTest {
 
     @Test
     fun `handle sends FILE_ACK false when no map_record for this server`() = runTest {
-        insertRecord(serverId, "kz_wrong", "uid-no-record")
+        insertRecord(serverId, "kz_global_bestong", "uid-no-record")
         val (session, sent) = mockSession(otherServerId)
         val uid = "uid-no-record"
         val payload = ReplayServiceTest.ZSTD_MAGIC + ByteArray(4)
@@ -407,7 +407,7 @@ class ReplayChunkHandlerTest {
                 admin.patchRecord(id, PatchRecordRequest(flagged = true))
                 handler
             }
-            val bytes = replayFor(if (valid) map else "kz_wrong")
+            val bytes = replayFor(if (valid) map else "kz_global_bestong")
             receiver.handle(session, ReplayServiceTest.buildChunk(uid, bytes, 0, 1))
 
             val ack = sent().single {
@@ -423,7 +423,7 @@ class ReplayChunkHandlerTest {
                 assertEquals(!valid, row[MapRecordsTable.flagReason] != null)
                 assertEquals(r2.putCalls.last().first, row[MapRecordsTable.replayR2Key])
                 assertEquals(0L, BestProRecordsTable.selectAll().count())
-                assertEquals(0L, WorldRecordsTable.selectAll().count())
+                assertEquals(0L, GlobalBestTimesTable.selectAll().count())
             }
         }
         assertTrue(r2.deleteCalls.isEmpty())

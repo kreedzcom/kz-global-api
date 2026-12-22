@@ -48,7 +48,7 @@ class PublicRoutesTest {
         }
     }
 
-    private fun seed(map: String, player: Int, category: String = "pro", wr: Boolean = true,
+    private fun seed(map: String, player: Int, category: String = "pro", globalBest: Boolean = true,
                      pending: Boolean = false, best: Boolean = true): Uuid = transaction {
         val runId = uuidV7()
         val sid = "STEAM_0:0:$player"
@@ -74,9 +74,9 @@ class PublicRoutesTest {
                 it[playerSteamid] = sid; it[mapName] = map; it[recordId] = runId
             }
         }
-        if (wr) WorldRecordsTable.insert {
+        if (globalBest) GlobalBestTimesTable.insert {
             it[mapName] = map
-            it[WorldRecordsTable.category] = category
+            it[GlobalBestTimesTable.category] = category
             it[recordId] = runId
         }
         runId
@@ -85,7 +85,7 @@ class PublicRoutesTest {
     private suspend fun HttpResponse.json() = Json.parseToJsonElement(bodyAsText()).jsonObject
 
     @Test
-    fun `Best Times sorts all columns in both directions across page boundaries`() = testApplication {
+    fun `Global Best Times sorts all columns in both directions across page boundaries`() = testApplication {
         setupAdminRoutes()
         val a = seed("a", 3)
         val b = seed("a", 1, "nub")
@@ -114,7 +114,7 @@ class PublicRoutesTest {
         )
 
         for ((sort, expected) in orders) {
-            var url = "/v1/world-records?limit=1&sort=$sort"
+            var url = "/v1/global-best-times?limit=1&sort=$sort"
             val ids = expected.map {
                 val response = client.get(url)
                 assertEquals(HttpStatusCode.OK, response.status, url)
@@ -133,11 +133,11 @@ class PublicRoutesTest {
         setupAdminRoutes()
         seed("a", 1)
         val nextId = seed("b", 2)
-        val cursor = PublicQuery.parse(PublicResource.WORLD_RECORDS, null, Parameters.Empty).cursor(listOf("a", "pro"))
+        val cursor = PublicQuery.parse(PublicResource.GLOBAL_BEST_TIMES, null, Parameters.Empty).cursor(listOf("a", "pro"))
 
-        val implicit = client.get("/v1/world-records?cursor=$cursor")
-        val explicit = client.get("/v1/world-records?cursor=$cursor&sort=map")
-        val descending = client.get("/v1/world-records?cursor=$cursor&sort=-map")
+        val implicit = client.get("/v1/global-best-times?cursor=$cursor")
+        val explicit = client.get("/v1/global-best-times?cursor=$cursor&sort=map")
+        val descending = client.get("/v1/global-best-times?cursor=$cursor&sort=-map")
 
         assertEquals(implicit.json(), explicit.json())
         assertEquals(nextId.toString(), implicit.json()["items"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
@@ -157,7 +157,7 @@ class PublicRoutesTest {
             MapRecordsTable.update({ MapRecordsTable.id eq pruned }) { it[replayR2Key] = null }
         }
 
-        val first = client.get("/v1/world-records?category=nub&has_replay=true&sort=-time&limit=1")
+        val first = client.get("/v1/global-best-times?category=nub&has_replay=true&sort=-time&limit=1")
         val link = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
         val last = client.get(link).json()
         val reversed = client.get(link.replace("sort=-time", "sort=time"))
@@ -174,13 +174,13 @@ class PublicRoutesTest {
     }
 
     @Test
-    fun `only world records accept a single supported sort and a valid sort key`() = testApplication {
+    fun `only global best times accept a single supported sort and a valid sort key`() = testApplication {
         setupAdminRoutes()
-        val query = PublicQuery.parse(PublicResource.WORLD_RECORDS, null, parametersOf("sort", "time"))
+        val query = PublicQuery.parse(PublicResource.GLOBAL_BEST_TIMES, null, parametersOf("sort", "time"))
         val malformed = query.cursor(listOf("invalid", "a", "pro"))
         val invalid = listOf(
-            "world-records?sort=unknown", "world-records?sort=--time", "world-records?sort=time&sort=map",
-            "world-records?sort=time&cursor=$malformed", "replays?sort=time", "players?sort=jumper",
+            "global-best-times?sort=unknown", "global-best-times?sort=--time", "global-best-times?sort=time&sort=map",
+            "global-best-times?sort=time&cursor=$malformed", "replays?sort=time", "players?sort=jumper",
         )
 
         val responses = invalid.map { client.get("/v1/$it") }
@@ -233,12 +233,12 @@ class PublicRoutesTest {
             "ReplayPage" to setOf("items", "next_cursor"),
             "RankedMap" to setOf("name"),
             "RankedPlayer" to setOf("steamid", "nickname"),
-            "RankedOverview" to setOf("ranked_maps", "ranked_players", "world_records", "world_record_replays"),
+            "RankedOverview" to setOf("ranked_maps", "ranked_players", "global_best_times", "global_best_time_replays"),
             "MapPage" to setOf("items", "next_cursor", "total_count"),
             "PlayerPage" to setOf("items", "next_cursor"),
             "CategoryCounts" to setOf("pro", "nub"),
             "PlayerStats" to setOf("steamid", "nickname", "last_seen_at", "first_seen_at", "last_run_at",
-                "maps", "personal_bests", "world_records", "runs"),
+                "maps", "personal_bests", "global_best_times", "runs"),
             "NumberedPlayers" to setOf("page", "total_count", "total_pages", "items"),
             "NumberedBests" to setOf("page", "total_count", "total_pages", "items", "player"),
             "RunPage" to setOf("items", "next_cursor"),
@@ -274,10 +274,10 @@ class PublicRoutesTest {
     @Test
     fun `recent replays include eligible non-best runs and exclude unavailable replays`() = testApplication {
         val older = seed("kz_replay", 1)
-        val recent = seed("kz_replay", 2, wr = false, best = false)
-        val flagged = seed("kz_replay", 3, wr = false)
-        val expired = seed("kz_replay", 4, wr = false)
-        seed("kz_replay", 5, wr = false, pending = true)
+        val recent = seed("kz_replay", 2, globalBest = false, best = false)
+        val flagged = seed("kz_replay", 3, globalBest = false)
+        val expired = seed("kz_replay", 4, globalBest = false)
+        seed("kz_replay", 5, globalBest = false, pending = true)
         val submitted = Instant.parse("2026-10-24T11:00:00Z")
         transaction {
             MapRecordsTable.update({ MapRecordsTable.id eq older }) { it[createdAt] = Instant.parse("2026-10-24T10:00:00Z") }
@@ -309,7 +309,7 @@ class PublicRoutesTest {
         setupAdminRoutes()
         val pro = seed("kz_featured", 1)
         val nub = seed("kz_featured", 2, "nub")
-        val newerNonBest = seed("kz_featured", 3, "nub", wr = false)
+        val newerNonBest = seed("kz_featured", 3, "nub", globalBest = false)
         transaction {
             listOf(pro, nub, newerNonBest).forEachIndexed { index, recordId ->
                 val submitted = Instant.parse("2026-10-24T11:00:0${index}Z")
@@ -335,7 +335,7 @@ class PublicRoutesTest {
     @Test
     fun `recent replay cursors preserve exact map and category across timestamp ties`() = testApplication {
         setupAdminRoutes()
-        val tied = listOf(seed("kz_tie", 1, "nub"), seed("kz_tie", 2, "nub", wr = false))
+        val tied = listOf(seed("kz_tie", 1, "nub"), seed("kz_tie", 2, "nub", globalBest = false))
         seed("kz_tie", 3, "pro")
         seed("kz_other", 4, "nub")
         transaction {
@@ -400,7 +400,7 @@ class PublicRoutesTest {
     fun `collections page eligible data with a stable tie break and scoped cursors`() = testApplication {
         setupAdminRoutes()
         seed("a", 2)
-        seed("a", 1, wr = false)
+        seed("a", 1, globalBest = false)
         seed("a", 3, "nub")
         seed("b", 1)
         seed("private", 1, pending = true)
@@ -411,9 +411,9 @@ class PublicRoutesTest {
         val second = client.get(next).json()
         val cursor = first.json()["next_cursor"]!!.jsonPrimitive.content
         val wrongMap = client.get("/v1/maps/b/leaderboard?cursor=$cursor")
-        val nub = client.get("/v1/world-records?category=nub").json()["items"]!!.jsonArray
-        val wrPage = client.get("/v1/world-records?limit=1")
-        val wrNext = client.get(wrPage.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
+        val nub = client.get("/v1/global-best-times?category=nub").json()["items"]!!.jsonArray
+        val globalBestPage = client.get("/v1/global-best-times?limit=1")
+        val globalBestNext = client.get(globalBestPage.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
 
         assertEquals(listOf("a", "b"), maps.map { it.jsonObject["name"]!!.jsonPrimitive.content })
         assertEquals("Player 1", first.json()["items"]!!.jsonArray.single().jsonObject["nickname"]!!.jsonPrimitive.content)
@@ -421,7 +421,7 @@ class PublicRoutesTest {
         assertEquals(JsonNull, second["next_cursor"])
         assertEquals(HttpStatusCode.BadRequest, wrongMap.status)
         assertEquals("Player 3", nub.single().jsonObject["nickname"]!!.jsonPrimitive.content)
-        assertEquals("pro", wrNext.json()["items"]!!.jsonArray.single().jsonObject["category"]!!.jsonPrimitive.content)
+        assertEquals("pro", globalBestNext.json()["items"]!!.jsonArray.single().jsonObject["category"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -526,13 +526,13 @@ class PublicRoutesTest {
         seed("ranked", 1)
 
         val contract = client.get("/v1/openapi.json").json()
-        val run = client.get("/v1/world-records").json()["items"]!!.jsonArray.single().jsonObject
+        val run = client.get("/v1/global-best-times").json()["items"]!!.jsonArray.single().jsonObject
         val missing = client.get("/v1/missing")
         val schemas = contract["components"]!!.jsonObject["schemas"]!!.jsonObject
 
         assertEquals(schemas["Run"]!!.jsonObject["properties"]!!.jsonObject.keys, run.keys)
         assertEquals(
-            setOf("/v1/maps", "/v1/world-records", "/v1/replays", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay",
+            setOf("/v1/maps", "/v1/global-best-times", "/v1/replays", "/v1/maps/{map}/leaderboard", "/v1/maps/{map}/replay",
                 "/v1/players", "/v1/players/{steamid}/personal-bests", "/v1/records/{id}", "/v1/records/{id}/replay", "/v1/overview"),
             contract["paths"]!!.jsonObject.keys,
         )
@@ -544,11 +544,11 @@ class PublicRoutesTest {
     fun `numbered players count only eligible records and search literal names across pages`() = testApplication {
         setupAdminRoutes()
         seed("kz_one", 1)
-        seed("kz_one", 1, "nub", wr = false)
-        seed("kz_one", 1, wr = false, best = false)
+        seed("kz_one", 1, "nub", globalBest = false)
+        seed("kz_one", 1, globalBest = false, best = false)
         seed("kz_two", 1, pending = true)
         val flagged = seed("kz_three", 1)
-        seed("other", 2, wr = false)
+        seed("other", 2, globalBest = false)
         seed("waiting", 3, pending = true)
         val joined = Instant.parse("2035-01-03T00:00:00Z")
         transaction {
@@ -576,18 +576,18 @@ class PublicRoutesTest {
         assertEquals(JsonPrimitive(joined.toString()), row["last_seen_at"])
         assertEquals(JsonPrimitive(1), row["maps"])
         assertEquals(Json.parseToJsonElement("""{"pro":1,"nub":1}"""), row["personal_bests"])
-        assertEquals(Json.parseToJsonElement("""{"pro":1,"nub":0}"""), row["world_records"])
+        assertEquals(Json.parseToJsonElement("""{"pro":1,"nub":0}"""), row["global_best_times"])
         assertEquals(Json.parseToJsonElement("""{"pro":2,"nub":1}"""), row["runs"])
         assertEquals(HttpStatusCode.NotModified, cached.status)
         assertFalse("is_banned" in row)
     }
 
     @Test
-    fun `personal best pages keep unfiltered stats for empty searches and mark standing world records`() = testApplication {
+    fun `personal best pages keep unfiltered stats for empty searches and mark standing global best times`() = testApplication {
         setupAdminRoutes()
         val pro = seed("kz_one", 1)
-        seed("kz_one", 1, "nub", wr = false)
-        seed("kz_two", 1, wr = false)
+        seed("kz_one", 1, "nub", globalBest = false)
+        seed("kz_two", 1, globalBest = false)
         val latest = Instant.parse("2035-01-02T00:00:00Z")
         transaction { MapRecordsTable.update({ MapRecordsTable.id eq pro }) { it[createdAt] = latest } }
         val url = "/v1/players/STEAM_0:0:1/personal-bests?page=1"
@@ -598,10 +598,10 @@ class PublicRoutesTest {
         val run = all.getValue("items").jsonArray.single().jsonObject
 
         assertEquals(JsonPrimitive(3), all["total_count"])
-        assertEquals(JsonPrimitive(true), run["is_world_record"])
+        assertEquals(JsonPrimitive(true), run["is_global_best_time"])
         assertEquals(JsonPrimitive(latest.toString()), run["submitted_at"])
         assertEquals(JsonPrimitive(latest.toString()), all.getValue("player").jsonObject["last_seen_at"])
-        assertEquals(JsonPrimitive(false), filtered.getValue("items").jsonArray.single().jsonObject["is_world_record"])
+        assertEquals(JsonPrimitive(false), filtered.getValue("items").jsonArray.single().jsonObject["is_global_best_time"])
         assertEquals(all["player"], filtered["player"])
         assertEquals(all["player"], empty["player"])
         assertEquals(JsonPrimitive(0), empty["total_count"])
@@ -612,7 +612,7 @@ class PublicRoutesTest {
         val clock = TestTimeSource()
         setupAdminRoutes(publicClock = clock)
         seed("kz_one", 1)
-        seed("kz_one", 2, wr = false)
+        seed("kz_one", 2, globalBest = false)
         seed("kz_two", 2)
         val url = "/v1/players?page=1&limit=1"
         val joined = Instant.parse("2035-02-01T12:00:00Z")
@@ -631,6 +631,24 @@ class PublicRoutesTest {
         assertEquals(JsonPrimitive("STEAM_0:0:2"), onlyId(refreshed))
         assertEquals(JsonPrimitive(2), pastEnd["total_count"])
         assertEquals(JsonArray(emptyList()), pastEnd["items"])
+    }
+
+    @Test
+    fun `global best times use the new path and player sort without aliases`() = testApplication {
+        setupAdminRoutes()
+        seed("kz_one", 1, globalBest = false)
+        seed("kz_one", 2)
+
+        val times = client.get("/v1/global-best-times").json()
+        val leaders = client.get("/v1/players?page=1&sort=-global_best_times").json()
+        val oldPath = client.get("/v1/world-records")
+        val oldSort = client.get("/v1/players?page=1&sort=-world_records")
+
+        val winner = JsonPrimitive("STEAM_0:0:2")
+        assertEquals(winner, times.getValue("items").jsonArray.single().jsonObject["steamid"])
+        assertEquals(winner, leaders.getValue("items").jsonArray.first().jsonObject["steamid"])
+        assertEquals(HttpStatusCode.NotFound, oldPath.status)
+        assertEquals(HttpStatusCode.BadRequest, oldSort.status)
     }
 
     @Test
@@ -658,7 +676,7 @@ class PublicRoutesTest {
         val first = client.get("$player?limit=1")
         val second = client.get(first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>'))
         val onlyNub = client.get("$player?category=nub")
-        val exactMap = client.get("/v1/world-records?map=b")
+        val exactMap = client.get("/v1/global-best-times?map=b")
         val malformed = client.get("/v1/players/invalid/personal-bests")
 
         assertEquals("STEAM_0:0:1", directory.json()["items"]!!.jsonArray.single().jsonObject["steamid"]!!.jsonPrimitive.content)
@@ -673,8 +691,8 @@ class PublicRoutesTest {
 
     @Test
     fun `record replay signs the selected retained personal best and stops after moderation`() = testApplication {
-        val wr = seed("kz_test", 1)
-        val personalBest = seed("kz_test", 2, wr = false)
+        val globalBest = seed("kz_test", 1)
+        val personalBest = seed("kz_test", 2, globalBest = false)
         val storage = mockk<R2Client>()
         coEvery { storage.presignedGetUrl("replays/$personalBest.krpz", 5.minutes) } returns "https://storage.example/personal-best"
         setupAdminRoutes(r2Client = storage)
@@ -689,7 +707,7 @@ class PublicRoutesTest {
         val hidden = raw.get("/v1/records/$personalBest")
 
         assertEquals("KZ Club", metadata.json().getValue("community_name").jsonPrimitive.content)
-        assertNotEquals(wr, personalBest)
+        assertNotEquals(globalBest, personalBest)
         assertEquals(true, metadata.json()["has_replay"]!!.jsonPrimitive.boolean)
         assertEquals(HttpStatusCode.TemporaryRedirect, download.status)
         assertEquals("https://storage.example/personal-best", download.headers[HttpHeaders.Location])
@@ -707,13 +725,13 @@ class PublicRoutesTest {
         transaction { MapRecordsTable.update({ MapRecordsTable.id eq missingReplay }) { it[replayR2Key] = null } }
 
         val overview = client.get("/v1/overview")
-        val first = client.get("/v1/world-records?has_replay=true&limit=1")
+        val first = client.get("/v1/global-best-times?has_replay=true&limit=1")
         val nextLink = first.headers[HttpHeaders.Link]!!.substringAfter('<').substringBefore('>')
         val next = client.get(nextLink)
         val unfiltered = client.get(nextLink.replace("has_replay=true&", ""))
 
         assertEquals(JsonObject(mapOf("ranked_maps" to JsonPrimitive(2), "ranked_players" to JsonPrimitive(2),
-            "world_records" to JsonPrimitive(3), "world_record_replays" to JsonPrimitive(2))), overview.json())
+            "global_best_times" to JsonPrimitive(3), "global_best_time_replays" to JsonPrimitive(2))), overview.json())
         assertEquals("public, max-age=300", overview.headers[HttpHeaders.CacheControl])
         assertTrue("has_replay=true" in nextLink)
         assertEquals("b", next.json()["items"]!!.jsonArray.single().jsonObject["map"]!!.jsonPrimitive.content)

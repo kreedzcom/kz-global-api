@@ -327,7 +327,7 @@ class RecordsRouteTest {
         storage.put(key, valid.copyOf(valid.size - 1))
         val response = unflag()
         transaction {
-            assertEquals(0L, WorldRecordsTable.selectAll().count())
+            assertEquals(0L, GlobalBestTimesTable.selectAll().count())
             assertEquals(0L, BestProRecordsTable.selectAll().count())
             assertTrue(MapRecordsTable.selectAll().single()[MapRecordsTable.flagged])
         }
@@ -339,7 +339,7 @@ class RecordsRouteTest {
         storage.put(key, valid)
         assertEquals(HttpStatusCode.NoContent, unflag().status)
         transaction {
-            assertEquals(id, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+            assertEquals(id, GlobalBestTimesTable.selectAll().single()[GlobalBestTimesTable.recordId])
             assertNull(MapRecordsTable.selectAll().single()[MapRecordsTable.flagReason])
         }
     }
@@ -381,7 +381,7 @@ class RecordsRouteTest {
         val r2 = FakeR2Client()
         setupAdminRoutes(r2Client = r2)
         val map = "kz_flag_replay"
-        val id = insertRecord(map = map, timeMs = 20_000L, localUid = "uid-wr")
+        val id = insertRecord(map = map, timeMs = 20_000L, localUid = "uid-global-best")
         val r2Key = "replays/$id.krpz"
         transaction {
             MapRecordsTable.update({ MapRecordsTable.id eq id }) {
@@ -392,10 +392,10 @@ class RecordsRouteTest {
                 it[mapName] = map
                 it[recordId] = id
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = map
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = id
+                it[GlobalBestTimesTable.recordId] = id
             }
         }
 
@@ -444,10 +444,10 @@ class RecordsRouteTest {
         setupAdminRoutes(registry = registry)
         val id = insertRecord(timeMs = 30_000L)
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_canyon"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = id
+                it[GlobalBestTimesTable.recordId] = id
             }
         }
 
@@ -459,7 +459,7 @@ class RecordsRouteTest {
         assertEquals(HttpStatusCode.NoContent, response.status)
         val info = sent().single { it.msgType == kz.global.api.ws.MsgType.MAP_INFO }.data.jsonObject
         assertEquals("kz_canyon", info.getValue("map_name").jsonPrimitive.content)
-        assertEquals(25_000L, info.getValue("wr_pro_time_ms").jsonPrimitive.long)
+        assertEquals(25_000L, info.getValue("global_best_pro_time_ms").jsonPrimitive.long)
     }
 
     @Test
@@ -509,7 +509,7 @@ class RecordsRouteTest {
     }
 
     @Test
-    fun `removing the final WR clears the connected server map snapshot`() = testApplication {
+    fun `removing the final global best time clears the connected server map snapshot`() = testApplication {
         val registry = kz.global.api.ws.ConnectedServersRegistry()
         val (session, sent) = kz.global.api.support.mockSession()
         session.currentMap = "kz_canyon"
@@ -517,10 +517,10 @@ class RecordsRouteTest {
         setupAdminRoutes(registry = registry)
         val id = insertRecord(timeMs = 30_000L)
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_canyon"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = id
+                it[GlobalBestTimesTable.recordId] = id
             }
         }
 
@@ -530,34 +530,34 @@ class RecordsRouteTest {
         assertEquals(HttpStatusCode.NoContent, response.status)
         val info = sent().single { it.msgType == kz.global.api.ws.MsgType.MAP_INFO }.data.jsonObject
         assertEquals("kz_canyon", info.getValue("map_name").jsonPrimitive.content)
-        assertNull(info["wr_pro_time_ms"]?.jsonPrimitive?.longOrNull)
-        assertNull(info["wr_pro_steamid"]?.jsonPrimitive?.contentOrNull)
+        assertNull(info["global_best_pro_time_ms"]?.jsonPrimitive?.longOrNull)
+        assertNull(info["global_best_pro_steamid"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test
-    fun `DELETE WR record promotes next fastest to world_record`() = testApplication {
+    fun `DELETE promotes the next fastest run to global best time`() = testApplication {
         setupAdminRoutes()
-        val wrId = insertRecord(map = "kz_promote", timeMs = 20_000L, localUid = "uid-wr")
+        val globalBestId = insertRecord(map = "kz_promote", timeMs = 20_000L, localUid = "uid-global-best")
         val nextId = insertRecord(map = "kz_promote", timeMs = 25_000L, localUid = "uid-next", steamidOverride = "STEAM_0:0:55555")
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_promote"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = wrId
+                it[GlobalBestTimesTable.recordId] = globalBestId
             }
         }
 
-        val response = client.delete("/admin/records/$wrId") {
+        val response = client.delete("/admin/records/$globalBestId") {
             header(HttpHeaders.Authorization, adminAuth())
         }
 
         assertEquals(HttpStatusCode.NoContent, response.status)
-        val newWr = transaction {
-            WorldRecordsTable.selectAll()
-                .where { WorldRecordsTable.mapName eq "kz_promote" }
-                .single()[WorldRecordsTable.recordId]
+        val newGlobalBest = transaction {
+            GlobalBestTimesTable.selectAll()
+                .where { GlobalBestTimesTable.mapName eq "kz_promote" }
+                .single()[GlobalBestTimesTable.recordId]
         }
-        assertEquals(nextId, newWr)
+        assertEquals(nextId, newGlobalBest)
     }
 
     // ─── DELETE /admin/records/{id} ───────────────────────────────────────────

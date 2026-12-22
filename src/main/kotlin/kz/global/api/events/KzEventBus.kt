@@ -15,7 +15,7 @@ sealed class KzEvent {
         val gochecks: Int,
     ) : KzEvent()
 
-    data class NewWorldRecord(
+    data class NewGlobalBestTime(
         val recordId: Uuid,
         val playerSteamid: String,
         val mapName: String,

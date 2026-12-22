@@ -28,14 +28,14 @@ import kotlin.uuid.Uuid
 
 @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class RecordServiceWrRatioTest {
+class RecordServiceGlobalBestTimeRatioTest {
 
     private val service = RecordService(
         KzEventBus(),
         mockk(relaxed = true),
         KzMetrics(SimpleMeterRegistry(), ConnectedServersRegistry()),
         PlayerBanService(AuditLogger()),
-        testSecurityConfig(maxWrImprovementRatio = 0.5),
+        testSecurityConfig(maxGlobalBestTimeImprovementRatio = 0.5),
     )
 
     private var serverId = 0
@@ -51,7 +51,7 @@ class RecordServiceWrRatioTest {
         TestDatabase.truncateAll()
         transaction {
             serverId = GameServersTable.insert {
-                it[name] = "wr-ratio-server"
+                it[name] = "global-best-ratio-server"
                 it[accessKey] = ByteArray(16)
             }[GameServersTable.id]
             pluginVersionId = PluginVersionsTable.insert {
@@ -62,32 +62,32 @@ class RecordServiceWrRatioTest {
             MapsTable.insertIgnore { it[name] = "kz_ratio" }
             PlayersTable.insertIgnore {
                 it[steamid] = "STEAM_0:0:1"
-                it[lastNickname] = "WRHolder"
+                it[lastNickname] = "GlobalBestHolder"
             }
-            val wrId = uuidV7()
+            val globalBestId = uuidV7()
             val sid = serverId
             val pvid = pluginVersionId
             MapRecordsTable.insert {
-                it[id] = wrId
+                it[id] = globalBestId
                 it[MapRecordsTable.serverId] = sid
                 it[playerSteamid] = "STEAM_0:0:1"
                 it[mapName] = "kz_ratio"
                 it[timeMs] = 100_000L
                 it[checkpoints] = 0
                 it[gochecks] = 0
-                it[localUid] = "wr-existing"
+                it[localUid] = "global-best-existing"
                 it[MapRecordsTable.pluginVersionId] = pvid
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_ratio"
                 it[category] = "pro"
-                it[recordId] = wrId
+                it[recordId] = globalBestId
             }
         }
     }
 
     @Test
-    fun `submit rejects run that improves WR by more than configured ratio`() = runTest {
+    fun `submit rejects run that improves global best time by more than configured ratio`() = runTest {
         val payload = AddRecordPayload("STEAM_0:0:2", "kz_ratio", 40_000L, "uid-too-fast", 0, 0)
 
         val result = service.submit(serverId, pluginVersionId, payload)

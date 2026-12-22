@@ -4,7 +4,7 @@ import kz.global.api.config.SecurityConfig
 import kz.global.api.db.tables.BestNubRecordsTable
 import kz.global.api.db.tables.BestProRecordsTable
 import kz.global.api.db.tables.MapRecordsTable
-import kz.global.api.db.tables.WorldRecordsTable
+import kz.global.api.db.tables.GlobalBestTimesTable
 import kz.global.api.domain.records.lockActiveRecordServer
 import kz.global.api.domain.records.lockRecordMap
 import kz.global.api.metrics.KzMetrics
@@ -42,7 +42,7 @@ private const val LOCAL_UID_LEN = 64
 private const val MAX_REPLAY_CHUNKS = 50_000
 const val TOP_REPLAY_COUNT = 10
 
-data class WrReplayUrl(
+data class GlobalBestReplayUrl(
     val recordId: Uuid,
     val url: String,
     val localUid: String,
@@ -317,13 +317,13 @@ class ReplayService(
     }
 
     suspend fun getPresignedUrl(mapName: String, category: String = "nub"): String? {
-        val r2Key = findWrReplayKey(mapName, category) ?: return null
+        val r2Key = findGlobalBestReplayKey(mapName, category) ?: return null
         return r2Client.presignedGetUrl(r2Key)
     }
 
-    suspend fun getWrReplayPresignedUrl(mapName: String): WrReplayUrl? = withContext(ioDispatcher) {
-        findWrReplayRecord(mapName, "pro")?.let { record ->
-            return@withContext WrReplayUrl(
+    suspend fun getGlobalBestReplayPresignedUrl(mapName: String): GlobalBestReplayUrl? = withContext(ioDispatcher) {
+        findGlobalBestReplayRecord(mapName, "pro")?.let { record ->
+            return@withContext GlobalBestReplayUrl(
                 recordId = record.id,
                 url = r2Client.presignedGetUrl(record.r2Key),
                 localUid = record.localUid,
@@ -331,11 +331,11 @@ class ReplayService(
                 category = "pro",
             )
         }
-        if (proWrExists(mapName)) {
+        if (proGlobalBestExists(mapName)) {
             return@withContext null
         }
-        findWrReplayRecord(mapName, "nub")?.let { record ->
-            return@withContext WrReplayUrl(
+        findGlobalBestReplayRecord(mapName, "nub")?.let { record ->
+            return@withContext GlobalBestReplayUrl(
                 recordId = record.id,
                 url = r2Client.presignedGetUrl(record.r2Key),
                 localUid = record.localUid,
@@ -347,7 +347,7 @@ class ReplayService(
     }
 
     suspend fun getReplayBytes(mapName: String, category: String): ByteArray? {
-        val r2Key = findWrReplayKey(mapName, category) ?: return null
+        val r2Key = findGlobalBestReplayKey(mapName, category) ?: return null
         return r2Client.get(r2Key)
     }
 
@@ -364,34 +364,34 @@ class ReplayService(
         return r2Client.get(r2Key)
     }
 
-    private data class WrReplayRecord(val id: Uuid, val r2Key: String, val localUid: String)
+    private data class GlobalBestReplayRecord(val id: Uuid, val r2Key: String, val localUid: String)
 
-    private suspend fun findWrReplayRecord(mapName: String, category: String): WrReplayRecord? =
+    private suspend fun findGlobalBestReplayRecord(mapName: String, category: String): GlobalBestReplayRecord? =
         withContext(ioDispatcher) {
             suspendTransaction {
-                (WorldRecordsTable innerJoin MapRecordsTable)
+                (GlobalBestTimesTable innerJoin MapRecordsTable)
                     .select(MapRecordsTable.id, MapRecordsTable.replayR2Key, MapRecordsTable.localUid)
                     .where {
-                        (WorldRecordsTable.mapName eq mapName) and
-                            (WorldRecordsTable.category eq category) and
+                        (GlobalBestTimesTable.mapName eq mapName) and
+                            (GlobalBestTimesTable.category eq category) and
                             MapRecordsTable.leaderboardEligible() and
                             MapRecordsTable.replayR2Key.isNotNull()
                     }
                     .singleOrNull()
                     ?.let { row ->
                         val key = row[MapRecordsTable.replayR2Key] ?: return@let null
-                        WrReplayRecord(row[MapRecordsTable.id], key, row[MapRecordsTable.localUid])
+                        GlobalBestReplayRecord(row[MapRecordsTable.id], key, row[MapRecordsTable.localUid])
                     }
             }
         }
 
-    private suspend fun proWrExists(mapName: String): Boolean = withContext(ioDispatcher) {
+    private suspend fun proGlobalBestExists(mapName: String): Boolean = withContext(ioDispatcher) {
         suspendTransaction {
-            (WorldRecordsTable innerJoin MapRecordsTable)
-                .select(WorldRecordsTable.recordId)
+            (GlobalBestTimesTable innerJoin MapRecordsTable)
+                .select(GlobalBestTimesTable.recordId)
                 .where {
-                    (WorldRecordsTable.mapName eq mapName) and
-                        (WorldRecordsTable.category eq "pro") and
+                    (GlobalBestTimesTable.mapName eq mapName) and
+                        (GlobalBestTimesTable.category eq "pro") and
                         MapRecordsTable.leaderboardEligible()
                 }
                 .limit(1)
@@ -399,14 +399,14 @@ class ReplayService(
         }
     }
 
-    private suspend fun findWrReplayKey(mapName: String, category: String): String? =
+    private suspend fun findGlobalBestReplayKey(mapName: String, category: String): String? =
         withContext(ioDispatcher) {
             suspendTransaction {
-                (WorldRecordsTable innerJoin MapRecordsTable)
+                (GlobalBestTimesTable innerJoin MapRecordsTable)
                     .selectAll()
                     .where {
-                        (WorldRecordsTable.mapName eq mapName) and
-                            (WorldRecordsTable.category eq category) and
+                        (GlobalBestTimesTable.mapName eq mapName) and
+                            (GlobalBestTimesTable.category eq category) and
                             MapRecordsTable.leaderboardEligible()
                     }
                     .singleOrNull()
@@ -415,7 +415,7 @@ class ReplayService(
         }
 
     suspend fun gcOldReplays(daysOld: Long = 90) {
-        log.info("Starting replay GC (>{} days old, non-WR)...", daysOld)
+        log.info("Starting replay GC (>{} days old, excluding global best times)...", daysOld)
         val cutoff = Clock.System.now().minus(daysOld.days)
 
         val candidates = withContext(ioDispatcher) {
@@ -458,13 +458,13 @@ class ReplayService(
     }
 
     private fun oldReplayCandidates(cutoff: Instant) = MapRecordsTable
-        .leftJoin(WorldRecordsTable, { MapRecordsTable.id }, { WorldRecordsTable.recordId })
+        .leftJoin(GlobalBestTimesTable, { MapRecordsTable.id }, { GlobalBestTimesTable.recordId })
         .select(MapRecordsTable.id, MapRecordsTable.replayR2Key)
         .where {
             MapRecordsTable.replayR2Key.isNotNull() and
                 (MapRecordsTable.flagged eq false) and
                 (MapRecordsTable.createdAt less cutoff) and
-                WorldRecordsTable.recordId.isNull()
+                GlobalBestTimesTable.recordId.isNull()
         }
 
     private fun readUInt32LE(buf: ByteArray, offset: Int): Long =
@@ -504,9 +504,9 @@ class ReplayService(
                 .map { it[BestNubRecordsTable.recordId] }
                 .toSet()
         }
-        val wr = WorldRecordsTable.select(WorldRecordsTable.recordId)
-            .where { (WorldRecordsTable.mapName eq mapName) and (WorldRecordsTable.category eq category) }
-            .singleOrNull()?.get(WorldRecordsTable.recordId)
-        return if (wr == null) topTen else topTen + wr
+        val globalBest = GlobalBestTimesTable.select(GlobalBestTimesTable.recordId)
+            .where { (GlobalBestTimesTable.mapName eq mapName) and (GlobalBestTimesTable.category eq category) }
+            .singleOrNull()?.get(GlobalBestTimesTable.recordId)
+        return if (globalBest == null) topTen else topTen + globalBest
     }
 }

@@ -201,13 +201,13 @@
         }
       }
     },
-    "/v1/world-records": {
+    "/v1/global-best-times": {
       "get": {
-        "summary": "List current world records",
-        "operationId": "getWorldRecords",
+        "summary": "List current global best times",
+        "operationId": "getGlobalBestTimes",
         "parameters": [
           {
-            "$ref": "#/components/parameters/worldRecordSort"
+            "$ref": "#/components/parameters/globalBestTimeSort"
           },
           {
             "$ref": "#/components/parameters/hasReplay"
@@ -300,11 +300,11 @@
         }
       },
       "head": {
-        "summary": "List current world records",
-        "operationId": "headWorldRecords",
+        "summary": "List current global best times",
+        "operationId": "headGlobalBestTimes",
         "parameters": [
           {
-            "$ref": "#/components/parameters/worldRecordSort"
+            "$ref": "#/components/parameters/globalBestTimeSort"
           },
           {
             "$ref": "#/components/parameters/hasReplay"
@@ -391,7 +391,7 @@
       },
       "options": {
         "summary": "Read supported methods and CORS policy",
-        "operationId": "optionsWorldRecords",
+        "operationId": "optionsGlobalBestTimes",
         "parameters": [],
         "responses": {
           "204": {
@@ -502,7 +502,7 @@
             "$ref": "#/components/responses/Busy"
           }
         },
-        "description": "Includes eligible runs regardless of leaderboard position by default. Set best_only=true to list only current Best Times. Order is submission time descending, then run ID descending."
+        "description": "Includes eligible runs regardless of leaderboard position by default. Set best_only=true to list only current global best times. Order is submission time descending, then run ID descending."
       },
       "head": {
         "summary": "List eligible runs with retained replays, newest first",
@@ -817,7 +817,7 @@
     },
     "/v1/maps/{map}/replay": {
       "get": {
-        "summary": "Download the current world-record replay",
+        "summary": "Download the current global best time replay",
         "operationId": "getReplay",
         "parameters": [
           {
@@ -1663,8 +1663,8 @@
             "-personal_bests",
             "maps",
             "-maps",
-            "world_records",
-            "-world_records"
+            "global_best_times",
+            "-global_best_times"
           ]
         }
       },
@@ -1740,7 +1740,7 @@
         "name": "best_only",
         "in": "query",
         "required": false,
-        "description": "Return only replays of current Best Times when true.",
+        "description": "Return only replays of current global best times when true.",
         "schema": {
           "type": "boolean",
           "default": false
@@ -1799,7 +1799,7 @@
           "format": "uuid"
         }
       },
-      "worldRecordSort": {
+      "globalBestTimeSort": {
         "name": "sort",
         "in": "query",
         "schema": {
@@ -1819,7 +1819,7 @@
           "type": "boolean",
           "default": false
         },
-        "description": "When true, return only world records with a retained replay."
+        "description": "When true, return only global best times with a retained replay."
       }
     },
     "responses": {
@@ -1920,7 +1920,7 @@
           "last_run_at",
           "maps",
           "personal_bests",
-          "world_records",
+          "global_best_times",
           "runs"
         ],
         "properties": {
@@ -1952,7 +1952,7 @@
           "personal_bests": {
             "$ref": "#/components/schemas/CategoryCounts"
           },
-          "world_records": {
+          "global_best_times": {
             "$ref": "#/components/schemas/CategoryCounts"
           },
           "runs": {
@@ -2024,10 +2024,10 @@
                 {
                   "type": "object",
                   "required": [
-                    "is_world_record"
+                    "is_global_best_time"
                   ],
                   "properties": {
-                    "is_world_record": {
+                    "is_global_best_time": {
                       "type": "boolean"
                     }
                   }
@@ -2312,8 +2312,8 @@
         "required": [
           "ranked_maps",
           "ranked_players",
-          "world_records",
-          "world_record_replays"
+          "global_best_times",
+          "global_best_time_replays"
         ],
         "properties": {
           "ranked_maps": {
@@ -2326,15 +2326,15 @@
             "minimum": 0,
             "description": "Players with an eligible personal best"
           },
-          "world_records": {
+          "global_best_times": {
             "type": "integer",
             "minimum": 0,
-            "description": "Current pro and nub world records"
+            "description": "Current pro and nub global best times"
           },
-          "world_record_replays": {
+          "global_best_time_replays": {
             "type": "integer",
             "minimum": 0,
-            "description": "Current world records with a retained replay"
+            "description": "Current global best times with a retained replay"
           }
         }
       }

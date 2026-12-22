@@ -50,21 +50,21 @@ class LeaderboardRepairServiceTest {
 
     @Test
     fun `repair preserves either tied winner regardless of submission order`() {
-        // Validation can complete in either order. Only a strictly faster run replaces a WR.
+        // Validation can complete in either order. Only a strictly faster run replaces a global best time.
         for (category in listOf("pro", "nub")) {
             val map = "kz_tie_$category"
             val gc = if (category == "pro") 0 else 1
             val first = insertRecord(map, "STEAM_0:0:1", 20_000L, gc, gc, "first-$category")
             val second = insertRecord(map, "STEAM_0:0:2", 20_000L, gc, gc, "second-$category")
-            setWr(map, category, second)
+            setGlobalBest(map, category, second)
             transaction {
                 fun winner(): Uuid? {
-                    repairService.recomputeWorldRecord(map, category)
-                    val (pro, nub) = repairService.captureWrIds(map)
+                    repairService.recomputeGlobalBestTime(map, category)
+                    val (pro, nub) = repairService.captureGlobalBestIds(map)
                     return if (gc == 0) pro else nub
                 }
                 assertEquals(second, winner())
-                WorldRecordsTable.update({ WorldRecordsTable.mapName eq map }) {
+                GlobalBestTimesTable.update({ GlobalBestTimesTable.mapName eq map }) {
                     it[recordId] = first
                 }
                 assertEquals(first, winner())
@@ -75,11 +75,11 @@ class LeaderboardRepairServiceTest {
     }
 
     @Test
-    fun `repair promotes next fastest pro WR after WR delete`() {
-        val wrId = insertRecord("kz_wr", "STEAM_0:0:1", 20_000L, 0, 0, "uid-wr")
-        val nextId = insertRecord("kz_wr", "STEAM_0:0:2", 25_000L, 0, 0, "uid-next")
-        val pendingId = insertRecord("kz_wr", "STEAM_0:0:1", 15_000L, 0, 0, "uid-pending")
-        setWr("kz_wr", "pro", wrId)
+    fun `deleting the Pro global best time promotes the next fastest run`() {
+        val globalBestId = insertRecord("kz_global_best", "STEAM_0:0:1", 20_000L, 0, 0, "uid-global-best")
+        val nextId = insertRecord("kz_global_best", "STEAM_0:0:2", 25_000L, 0, 0, "uid-next")
+        val pendingId = insertRecord("kz_global_best", "STEAM_0:0:1", 15_000L, 0, 0, "uid-pending")
+        setGlobalBest("kz_global_best", "pro", globalBestId)
         transaction {
             MapRecordsTable.update({ MapRecordsTable.id eq pendingId }) {
                 it[leaderboardPending] = true
@@ -87,41 +87,41 @@ class LeaderboardRepairServiceTest {
         }
 
         transaction {
-            MapRecordsTable.deleteWhere { MapRecordsTable.id eq wrId }
-            val (prevPro, prevNub) = repairService.captureWrIds("kz_wr")
+            MapRecordsTable.deleteWhere { MapRecordsTable.id eq globalBestId }
+            val (prevPro, prevNub) = repairService.captureGlobalBestIds("kz_global_best")
             val snapshot = RecordSnapshot(
-                id = wrId,
+                id = globalBestId,
                 playerSteamid = "STEAM_0:0:1",
-                mapName = "kz_wr",
+                mapName = "kz_global_best",
                 timeMs = 20_000L,
                 gochecks = 0,
-                localUid = "uid-wr",
+                localUid = "uid-global-best",
                 flagged = false,
                 replayR2Key = null,
             )
             val result = repairService.repairForRecord(
                 snapshot,
                 invalidated = true,
-                previousWrProId = prevPro,
-                previousWrNubId = prevNub,
+                previousGlobalBestProId = prevPro,
+                previousGlobalBestNubId = prevNub,
             )
 
-            assertEquals(nextId, result.newWrProId)
-            assertTrue(result.wrProChanged)
+            assertEquals(nextId, result.newGlobalBestProId)
+            assertTrue(result.globalBestProChanged)
             assertEquals(0L, BestProRecordsTable.selectAll().count())
         }
     }
 
     @Test
-    fun `repair removes WR when last pro run deleted`() {
-        val wrId = insertRecord("kz_empty", "STEAM_0:0:1", 20_000L, 0, 0, "uid-only")
-        setWr("kz_empty", "pro", wrId)
+    fun `repair removes global best time when last pro run deleted`() {
+        val globalBestId = insertRecord("kz_empty", "STEAM_0:0:1", 20_000L, 0, 0, "uid-only")
+        setGlobalBest("kz_empty", "pro", globalBestId)
 
         transaction {
-            val (prevPro, _) = repairService.captureWrIds("kz_empty")
-            MapRecordsTable.deleteWhere { MapRecordsTable.id eq wrId }
+            val (prevPro, _) = repairService.captureGlobalBestIds("kz_empty")
+            MapRecordsTable.deleteWhere { MapRecordsTable.id eq globalBestId }
             val snapshot = RecordSnapshot(
-                id = wrId,
+                id = globalBestId,
                 playerSteamid = "STEAM_0:0:1",
                 mapName = "kz_empty",
                 timeMs = 20_000L,
@@ -133,34 +133,34 @@ class LeaderboardRepairServiceTest {
             val result = repairService.repairForRecord(
                 snapshot,
                 invalidated = true,
-                previousWrProId = prevPro,
+                previousGlobalBestProId = prevPro,
             )
 
-            assertNull(result.newWrProId)
-            assertTrue(result.wrProChanged)
-            assertEquals(0L, WorldRecordsTable.selectAll().count())
+            assertNull(result.newGlobalBestProId)
+            assertTrue(result.globalBestProChanged)
+            assertEquals(0L, GlobalBestTimesTable.selectAll().count())
         }
     }
 
     @Test
-    fun `repair excludes flagged records from WR`() {
-        val flaggedWr = insertRecord("kz_flag", "STEAM_0:0:1", 20_000L, 0, 0, "uid-flagged", flagged = true)
+    fun `repair excludes flagged records from global best time`() {
+        val flaggedGlobalBest = insertRecord("kz_flag", "STEAM_0:0:1", 20_000L, 0, 0, "uid-flagged", flagged = true)
         val cleanId = insertRecord("kz_flag", "STEAM_0:0:2", 30_000L, 0, 0, "uid-clean")
-        setWr("kz_flag", "pro", flaggedWr)
+        setGlobalBest("kz_flag", "pro", flaggedGlobalBest)
 
         transaction {
-            val (prevPro, _) = repairService.captureWrIds("kz_flag")
-            MapRecordsTable.update({ MapRecordsTable.id eq flaggedWr }) {
+            val (prevPro, _) = repairService.captureGlobalBestIds("kz_flag")
+            MapRecordsTable.update({ MapRecordsTable.id eq flaggedGlobalBest }) {
                 it[flagged] = true
             }
-            val snapshot = loadSnapshot(flaggedWr)!!
+            val snapshot = loadSnapshot(flaggedGlobalBest)!!
             val result = repairService.repairForRecord(
                 snapshot,
                 invalidated = true,
-                previousWrProId = prevPro,
+                previousGlobalBestProId = prevPro,
             )
 
-            assertEquals(cleanId, result.newWrProId)
+            assertEquals(cleanId, result.newGlobalBestProId)
         }
     }
 
@@ -196,32 +196,32 @@ class LeaderboardRepairServiceTest {
 
     @Test
     fun `repair is idempotent when run twice`() {
-        val wrId = insertRecord("kz_idem", "STEAM_0:0:1", 20_000L, 0, 0, "uid-wr")
+        val globalBestId = insertRecord("kz_idem", "STEAM_0:0:1", 20_000L, 0, 0, "uid-global-best")
         val nextId = insertRecord("kz_idem", "STEAM_0:0:2", 25_000L, 0, 0, "uid-next")
-        setWr("kz_idem", "pro", wrId)
+        setGlobalBest("kz_idem", "pro", globalBestId)
 
         transaction {
-            val (prevPro, _) = repairService.captureWrIds("kz_idem")
-            MapRecordsTable.deleteWhere { MapRecordsTable.id eq wrId }
+            val (prevPro, _) = repairService.captureGlobalBestIds("kz_idem")
+            MapRecordsTable.deleteWhere { MapRecordsTable.id eq globalBestId }
             val snapshot = RecordSnapshot(
-                id = wrId,
+                id = globalBestId,
                 playerSteamid = "STEAM_0:0:1",
                 mapName = "kz_idem",
                 timeMs = 20_000L,
                 gochecks = 0,
-                localUid = "uid-wr",
+                localUid = "uid-global-best",
                 flagged = false,
                 replayR2Key = null,
             )
             repairService.repairForRecord(
                 snapshot,
                 invalidated = true,
-                previousWrProId = prevPro,
+                previousGlobalBestProId = prevPro,
             )
             val second = repairService.repairForRecord(snapshot, invalidated = true)
 
-            assertEquals(nextId, second.newWrProId)
-            assertFalse(second.wrProChanged)
+            assertEquals(nextId, second.newGlobalBestProId)
+            assertFalse(second.globalBestProChanged)
         }
     }
 
@@ -277,12 +277,12 @@ class LeaderboardRepairServiceTest {
         return id
     }
 
-    private fun setWr(map: String, category: String, recordId: Uuid) {
+    private fun setGlobalBest(map: String, category: String, recordId: Uuid) {
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = map
-                it[WorldRecordsTable.category] = category
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.category] = category
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
     }

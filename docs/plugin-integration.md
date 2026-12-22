@@ -52,7 +52,7 @@ On `FILE_ACK` with `status: true`, retire the upload. If `playable` is `false`, 
 
 ## 3. Handle `get_replay` (message type 9)
 
-When the plugin wants the WR replay for a map (e.g. on map load if no local `.krpz` found):
+When the plugin wants the global best time replay for a map (e.g. on map load if no local `.krpz` found):
 
 **Send:**
 ```json
@@ -96,7 +96,7 @@ The plugin deletes `kz_global/replays/{map_name}/{local_uid}_{record_id}.krpz`, 
 ## 5. Replay download on map load
 
 After receiving `HelloAck` or `MapChange` response (`MAP_INFO`):
-1. Check if a local `.krpz` exists for the current map (`kz_pb_find_fastest`). When the map has a pro WR, a nub-only local file is not sufficient — the plugin re-requests until a pro replay is cached or the API reports none available.
+1. Check if a local `.krpz` exists for the current map (`kz_pb_find_fastest`). When the map has a pro global best time, a nub-only local file is not sufficient — the plugin re-requests until a pro replay is cached or the API reports none available.
 2. If not, send `GET_REPLAY` (9) to the API (deduped — one in-flight request per map).
 3. On receiving `GET_REPLAY_ACK`, download, validate, save, and parse the replay.
 
@@ -112,5 +112,5 @@ The API also supports queries 6 (`WANT_COURSE_TOP`) and 7 (`WANT_PLAYER_RECORDS`
 
 ## Natives
 
-- `kz_api_get_replay(mapname[])` — manually trigger a WR replay fetch for a map.
+- `kz_api_get_replay(mapname[])` — manually trigger a global best time replay fetch for a map.
 - `kz_api_del_record(mapname[], local_uid[])` — delete local replay files for a record (same as `DEL_RECORD_NOTIFY` handler).

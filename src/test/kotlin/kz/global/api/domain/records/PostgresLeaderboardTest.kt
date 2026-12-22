@@ -72,7 +72,7 @@ class PostgresLeaderboardTest {
         transaction(database) {
             assertEquals(2L, MapRecordsTable.selectAll().count())
             assertEquals(fastId, BestProRecordsTable.selectAll().single()[BestProRecordsTable.recordId])
-            assertEquals(fastId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+            assertEquals(fastId, GlobalBestTimesTable.selectAll().single()[GlobalBestTimesTable.recordId])
         }
 
         val slower = slow.copy(localUid = "another", timeMs = 30_000)
@@ -85,14 +85,14 @@ class PostgresLeaderboardTest {
         transaction(database) {
             assertTrue(MapRecordsTable.selectAll().where { MapRecordsTable.id eq fastId }.single()[MapRecordsTable.flagged])
             assertEquals(slowId, BestProRecordsTable.selectAll().single()[BestProRecordsTable.recordId])
-            assertEquals(slowId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+            assertEquals(slowId, GlobalBestTimesTable.selectAll().single()[GlobalBestTimesTable.recordId])
         }
 
         val rankings = PublicRankings()
         assertEquals(kz.global.api.domain.rankings.RankedOverview(1, 1, 1, 1), rankings.overview())
         assertEquals(fast.steamid, rankings.players(null, 2).single().steamid)
         assertEquals(slowId.toString(), rankings.personalBests(fast.steamid, "pro", emptyList(), 2).single().id)
-        assertEquals(slowId.toString(), rankings.worldRecords("kz_pg", "pro", emptyList(), 2).single().id)
+        assertEquals(slowId.toString(), rankings.globalBestTimes("kz_pg", "pro", emptyList(), 2).single().id)
         assertNull(rankings.replayKey(fastId))
         assertEquals("replays/$slowId.krpz", rankings.replayKey(slowId))
     }

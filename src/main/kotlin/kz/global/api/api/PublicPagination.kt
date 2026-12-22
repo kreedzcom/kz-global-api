@@ -5,17 +5,17 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kz.global.api.domain.rankings.PlayerPageRequest
-import kz.global.api.domain.rankings.WorldRecordSort
+import kz.global.api.domain.rankings.GlobalBestTimeSort
 import kz.global.api.security.WsPayloadValidator
 import java.util.Base64
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 internal enum class PublicResource {
-    MAPS, WORLD_RECORDS, LEADERBOARD, REPLAY, REPLAYS, PLAYERS, PERSONAL_BESTS, RECORD, RECORD_REPLAY, OVERVIEW;
+    MAPS, GLOBAL_BEST_TIMES, LEADERBOARD, REPLAY, REPLAYS, PLAYERS, PERSONAL_BESTS, RECORD, RECORD_REPLAY, OVERVIEW;
 
     val isReplay get() = this == REPLAY || this == RECORD_REPLAY
-    val acceptsMapFilter get() = this == WORLD_RECORDS || this == REPLAYS
+    val acceptsMapFilter get() = this == GLOBAL_BEST_TIMES || this == REPLAYS
 }
 
 internal class InvalidPublicQuery(message: String) : RuntimeException(message)
@@ -28,11 +28,11 @@ internal data class PublicQuery(
     val after: List<String>,
     val replaysOnly: Boolean = false,
     val bestOnly: Boolean = false,
-    val sort: WorldRecordSort = WorldRecordSort.default,
+    val sort: GlobalBestTimeSort = GlobalBestTimeSort.default,
     val pageNumber: Int = 1,
     val playerPage: PlayerPageRequest? = null,
 ) {
-    val sortParameter get() = sort.parameter.takeUnless { sort == WorldRecordSort.default }
+    val sortParameter get() = sort.parameter.takeUnless { sort == GlobalBestTimeSort.default }
 
     private val scope get() = buildList {
         add(resource.name)
@@ -50,7 +50,7 @@ internal data class PublicQuery(
         fun parse(resource: PublicResource, pathSubject: String?, parameters: Parameters): PublicQuery {
             val subject = if (resource.acceptsMapFilter) parameters["map"] else pathSubject
             when (resource) {
-                PublicResource.LEADERBOARD, PublicResource.REPLAY, PublicResource.WORLD_RECORDS, PublicResource.REPLAYS ->
+                PublicResource.LEADERBOARD, PublicResource.REPLAY, PublicResource.GLOBAL_BEST_TIMES, PublicResource.REPLAYS ->
                     if (subject != null && WsPayloadValidator.validateMapName(subject) != null) invalid("Invalid map name")
                 PublicResource.PERSONAL_BESTS ->
                     if (subject == null || WsPayloadValidator.validateSteamId(subject) != null) invalid("Invalid SteamID")
@@ -62,7 +62,7 @@ internal data class PublicQuery(
                 PublicResource.MAPS -> setOf("limit", "cursor", "page")
                 PublicResource.PLAYERS -> setOf("limit", "cursor", "page", "search", "sort")
                 PublicResource.PERSONAL_BESTS -> setOf("limit", "cursor", "page", "search", "sort", "category")
-                PublicResource.WORLD_RECORDS -> setOf("limit", "cursor", "category", "map", "has_replay", "sort")
+                PublicResource.GLOBAL_BEST_TIMES -> setOf("limit", "cursor", "category", "map", "has_replay", "sort")
                 PublicResource.REPLAYS -> setOf("limit", "cursor", "category", "map", "best_only")
                 PublicResource.RECORD, PublicResource.RECORD_REPLAY, PublicResource.OVERVIEW -> emptySet()
                 PublicResource.REPLAY -> setOf("category")
@@ -86,8 +86,8 @@ internal data class PublicQuery(
                 it.toIntOrNull()?.takeIf { page -> page > 0 } ?: invalid("page must be a positive integer")
             } ?: 1
             val playerResource = resource == PublicResource.PLAYERS || resource == PublicResource.PERSONAL_BESTS
-            val sort = if (playerResource) WorldRecordSort.default
-                else WorldRecordSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
+            val sort = if (playerResource) GlobalBestTimeSort.default
+                else GlobalBestTimeSort.parse(parameters["sort"] ?: "map") ?: invalid("Invalid sort")
             val playerPage = if (playerResource) parsePlayerPage(resource, parameters, pageNumber, limit) else null
             val query = PublicQuery(resource, subject, category, limit, emptyList(), replaysOnly, bestOnly, sort, pageNumber, playerPage)
             val token = parameters["cursor"] ?: return query
@@ -101,7 +101,7 @@ internal data class PublicQuery(
             val valid = when (resource) {
                 PublicResource.MAPS -> keys.size == 1 && WsPayloadValidator.validateMapName(keys[0]) == null
                 PublicResource.PLAYERS -> keys.size == 1 && keys[0].length in 1..32
-                PublicResource.WORLD_RECORDS -> sort.validCursor(keys, category)
+                PublicResource.GLOBAL_BEST_TIMES -> sort.validCursor(keys, category)
                 PublicResource.PERSONAL_BESTS -> keys.size == 2 && WsPayloadValidator.validateMapName(keys[0]) == null &&
                     keys[1] in setOf("pro", "nub") && (category == null || category == keys[1])
                 PublicResource.LEADERBOARD -> keys.size == 2 && keys[0].toLongOrNull() != null &&
@@ -122,7 +122,7 @@ internal data class PublicQuery(
                 return null
             }
             val directory = resource == PublicResource.PLAYERS
-            val sorts = if (directory) setOf("nickname", "last_seen", "personal_bests", "maps", "world_records")
+            val sorts = if (directory) setOf("nickname", "last_seen", "personal_bests", "maps", "global_best_times")
                 else setOf("map", "time", "submitted_at")
             val sort = parameters["sort"] ?: if (directory) "-last_seen" else "map"
             if (sort.removePrefix("-") !in sorts) invalid("Invalid player sort")

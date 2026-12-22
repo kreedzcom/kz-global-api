@@ -6,7 +6,7 @@ This file tells AI coding agents how to work in this repository.
 
 `kz-global-api` is the global backend for CS 1.6 KZ (Kreedz) game servers.
 Game servers running the `cs16kz` plugin connect via WebSocket, submit player runs,
-and receive real-time world record broadcasts. Replays are stored on Cloudflare R2.
+and receive real-time global best time broadcasts. Replays are stored on Cloudflare R2.
 
 Companion repo: [cs16kz](https://github.com/nquinquenel/cs16kz) — the C++ AMX Mod X plugin.
 

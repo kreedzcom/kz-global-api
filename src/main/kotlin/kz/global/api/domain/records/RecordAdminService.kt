@@ -123,15 +123,15 @@ class RecordAdminService(
         val outcome = suspendTransaction {
             if (!lockRecordMap(recordId)) return@suspendTransaction null
             val snapshot = loadSnapshot(recordId) ?: return@suspendTransaction null
-            val (prevPro, prevNub) = repairService.captureWrIds(snapshot.mapName)
+            val (prevPro, prevNub) = repairService.captureGlobalBestIds(snapshot.mapName)
 
             MapRecordsTable.deleteWhere { MapRecordsTable.id eq recordId }
 
             val repair = repairService.repairForRecord(
                 snapshot,
                 invalidated = true,
-                previousWrProId = prevPro,
-                previousWrNubId = prevNub,
+                previousGlobalBestProId = prevPro,
+                previousGlobalBestNubId = prevNub,
             )
             Triple(snapshot, repair, snapshot.replayR2Key)
         } ?: return AdminRecordMutationResult.NotFound
@@ -184,7 +184,7 @@ class RecordAdminService(
         val outcome = suspendTransaction {
             if (!lockRecordMap(recordId)) return@suspendTransaction null
             val snapshot = loadSnapshot(recordId) ?: return@suspendTransaction null
-            val (prevPro, prevNub) = repairService.captureWrIds(snapshot.mapName)
+            val (prevPro, prevNub) = repairService.captureGlobalBestIds(snapshot.mapName)
 
             // Manual flags have no rejection reason. Otherwise require the exact verified object.
             val updated = MapRecordsTable.update({
@@ -209,8 +209,8 @@ class RecordAdminService(
                 repairService.repairForRecord(
                     snapshot,
                     invalidated = invalidated,
-                    previousWrProId = prevPro,
-                    previousWrNubId = prevNub,
+                    previousGlobalBestProId = prevPro,
+                    previousGlobalBestNubId = prevNub,
                 )
             } else {
                 null
@@ -229,9 +229,9 @@ class RecordAdminService(
         }
 
         if (repair != null) {
-            // A time correction can leave the same run in first place, with no new WR event.
-            if (req.timeMs != null && req.timeMs != snapshot.timeMs && !repair.wrChanged &&
-                (recordId == repair.newWrProId || recordId == repair.newWrNubId)
+            // A time correction can leave the same run in first place, with no new global best time event.
+            if (req.timeMs != null && req.timeMs != snapshot.timeMs && !repair.globalBestChanged &&
+                (recordId == repair.newGlobalBestProId || recordId == repair.newGlobalBestNubId)
             ) {
                 refreshMapInfo(repair.mapName)
             }
@@ -276,8 +276,8 @@ class RecordAdminService(
     ) {
         auditLogger.log(auditEvent, null, auditExtra)
 
-        if (repair.wrChanged) {
-            emitWrEvents(repair)
+        if (repair.globalBestChanged) {
+            emitGlobalBestEvents(repair)
         }
 
         if (sendInvalidationNotify) {
@@ -302,29 +302,29 @@ class RecordAdminService(
         }
     }
 
-    private suspend fun emitWrEvents(repair: RepairResult) {
+    private suspend fun emitGlobalBestEvents(repair: RepairResult) {
         // There is no new winner to announce when a category becomes empty.
-        if ((repair.wrProChanged && repair.newWrProId == null) ||
-            (repair.wrNubChanged && repair.newWrNubId == null)
+        if ((repair.globalBestProChanged && repair.newGlobalBestProId == null) ||
+            (repair.globalBestNubChanged && repair.newGlobalBestNubId == null)
         ) {
             refreshMapInfo(repair.mapName)
         }
-        if (repair.wrProChanged && repair.newWrProId != null) {
-            loadRecordForEvent(repair.newWrProId)?.let { (steamid, timeMs) ->
+        if (repair.globalBestProChanged && repair.newGlobalBestProId != null) {
+            loadRecordForEvent(repair.newGlobalBestProId)?.let { (steamid, timeMs) ->
                 runCatching {
                     eventBus.emit(
-                        KzEvent.NewWorldRecord(repair.newWrProId, steamid, repair.mapName, timeMs, "pro"),
+                        KzEvent.NewGlobalBestTime(repair.newGlobalBestProId, steamid, repair.mapName, timeMs, "pro"),
                     )
-                }.onFailure { log.warn("Failed to emit pro WR event: {}", it.message) }
+                }.onFailure { log.warn("Failed to emit pro global best time event: {}", it.message) }
             }
         }
-        if (repair.wrNubChanged && repair.newWrNubId != null) {
-            loadRecordForEvent(repair.newWrNubId)?.let { (steamid, timeMs) ->
+        if (repair.globalBestNubChanged && repair.newGlobalBestNubId != null) {
+            loadRecordForEvent(repair.newGlobalBestNubId)?.let { (steamid, timeMs) ->
                 runCatching {
                     eventBus.emit(
-                        KzEvent.NewWorldRecord(repair.newWrNubId, steamid, repair.mapName, timeMs, "nub"),
+                        KzEvent.NewGlobalBestTime(repair.newGlobalBestNubId, steamid, repair.mapName, timeMs, "nub"),
                     )
-                }.onFailure { log.warn("Failed to emit nub WR event: {}", it.message) }
+                }.onFailure { log.warn("Failed to emit nub global best time event: {}", it.message) }
             }
         }
     }

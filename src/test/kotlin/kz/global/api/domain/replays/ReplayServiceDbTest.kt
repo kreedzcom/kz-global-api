@@ -148,7 +148,7 @@ class ReplayServiceDbTest {
     // ─── getPresignedUrl ─────────────────────────────────────────────────────
 
     @Test
-    fun `getPresignedUrl returns null when map has no nub world record`() = runTest {
+    fun `getPresignedUrl returns null when map has no nub global best time`() = runTest {
         transaction { MapsTable.insertIgnore { it[name] = "kz_noreplay" } }
 
         val url = service.getPresignedUrl("kz_noreplay")
@@ -158,13 +158,13 @@ class ReplayServiceDbTest {
     }
 
     @Test
-    fun `getPresignedUrl returns null when nub WR record has no replay uploaded`() = runTest {
+    fun `getPresignedUrl returns null when Nub global best time has no replay`() = runTest {
         val recordId = insertRecord("kz_noreplay2", "uid-noreplay")
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_noreplay2"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
 
@@ -178,10 +178,10 @@ class ReplayServiceDbTest {
         val recordId = insertRecord("kz_replay", "uid-replay")
         val r2Key = "replays/$recordId.krpz"
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_replay"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
             MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                 it[replayR2Key] = r2Key
@@ -195,7 +195,7 @@ class ReplayServiceDbTest {
     }
 
     @Test
-    fun `getWrReplayPresignedUrl skips nub when pro WR exists without replay`() = runTest {
+    fun `getGlobalBestReplayPresignedUrl skips nub when pro global best time exists without replay`() = runTest {
         val nubId = insertRecord("kz_pro_no_replay", "uid-nub")
         val proId = insertRecord("kz_pro_no_replay", "uid-pro")
         transaction {
@@ -206,26 +206,26 @@ class ReplayServiceDbTest {
             MapRecordsTable.update({ MapRecordsTable.id eq proId }) {
                 it[gochecks] = 0
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_pro_no_replay"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = nubId
+                it[GlobalBestTimesTable.recordId] = nubId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_pro_no_replay"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = proId
+                it[GlobalBestTimesTable.recordId] = proId
             }
         }
 
-        val result = service.getWrReplayPresignedUrl("kz_pro_no_replay")
+        val result = service.getGlobalBestReplayPresignedUrl("kz_pro_no_replay")
 
         assertNull(result)
         assertTrue(r2.presignCalls.isEmpty())
     }
 
     @Test
-    fun `getWrReplayPresignedUrl prefers pro WR replay over nub`() = runTest {
+    fun `getGlobalBestReplayPresignedUrl prefers pro global best time replay over nub`() = runTest {
         val nubId = insertRecord("kz_both", "uid-nub")
         val proId = insertRecord("kz_both", "uid-pro")
         transaction {
@@ -237,19 +237,19 @@ class ReplayServiceDbTest {
                 it[gochecks] = 0
                 it[replayR2Key] = "replays/pro.krpz"
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_both"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = nubId
+                it[GlobalBestTimesTable.recordId] = nubId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_both"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = proId
+                it[GlobalBestTimesTable.recordId] = proId
             }
         }
 
-        val result = service.getWrReplayPresignedUrl("kz_both")
+        val result = service.getGlobalBestReplayPresignedUrl("kz_both")
 
         assertNotNull(result)
         assertEquals("pro", result.category)
@@ -260,25 +260,25 @@ class ReplayServiceDbTest {
     // ─── getReplayBytes ──────────────────────────────────────────────────────
 
     @Test
-    fun `getReplayBytes returns null when no WR replay exists`() = runTest {
-        transaction { MapsTable.insertIgnore { it[name] = "kz_no_wr" } }
+    fun `getReplayBytes returns null when no global best time replay exists`() = runTest {
+        transaction { MapsTable.insertIgnore { it[name] = "kz_no_global_best" } }
 
-        val bytes = service.getReplayBytes("kz_no_wr", "pro")
+        val bytes = service.getReplayBytes("kz_no_global_best", "pro")
 
         assertNull(bytes)
         assertTrue(r2.getCalls.isEmpty())
     }
 
     @Test
-    fun `getReplayBytes fetches bytes from R2 for WR replay`() = runTest {
+    fun `getReplayBytes fetches bytes from R2 for global best time replay`() = runTest {
         val recordId = insertRecord("kz_get", "uid-get")
         val payload = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte())
         val r2Key = "replays/$recordId.krpz"
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_get"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
             MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                 it[replayR2Key] = r2Key
@@ -325,7 +325,7 @@ class ReplayServiceDbTest {
     // ─── gcOldReplays ────────────────────────────────────────────────────────
 
     @Test
-    fun `gcOldReplays deletes replays older than cutoff that are not WRs`() = runTest {
+    fun `gcOldReplays deletes replays older than cutoff that are not global best times`() = runTest {
         val oldRecord = insertRecord("kz_gc", "uid-old")
         val r2Key = "replays/$oldRecord.krpz"
         backdateRecord(oldRecord, 100)
@@ -358,16 +358,16 @@ class ReplayServiceDbTest {
     }
 
     @Test
-    fun `gcOldReplays skips records that are the current WR`() = runTest {
-        val wrRecord = insertRecord("kz_wr_gc", "uid-wr")
-        val r2Key = "replays/$wrRecord.krpz"
-        backdateRecord(wrRecord, 100)
+    fun `gcOldReplays skips records that are the current global best time`() = runTest {
+        val globalBestRun = insertRecord("kz_global_best_gc", "uid-global-best")
+        val r2Key = "replays/$globalBestRun.krpz"
+        backdateRecord(globalBestRun, 100)
         transaction {
-            MapRecordsTable.update({ MapRecordsTable.id eq wrRecord }) { it[replayR2Key] = r2Key }
-            WorldRecordsTable.insert {
-                it[mapName] = "kz_wr_gc"
+            MapRecordsTable.update({ MapRecordsTable.id eq globalBestRun }) { it[replayR2Key] = r2Key }
+            GlobalBestTimesTable.insert {
+                it[mapName] = "kz_global_best_gc"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = wrRecord
+                it[GlobalBestTimesTable.recordId] = globalBestRun
             }
         }
 
@@ -488,8 +488,8 @@ class ReplayServiceDbTest {
                     } else BestNubRecordsTable.insert {
                         it[playerSteamid] = player; it[mapName] = map; it[recordId] = id
                     }
-                    if (index == 10) WorldRecordsTable.insert {
-                        it[mapName] = map; it[WorldRecordsTable.category] = category; it[recordId] = id
+                    if (index == 10) GlobalBestTimesTable.insert {
+                        it[mapName] = map; it[GlobalBestTimesTable.category] = category; it[recordId] = id
                     }
                 }
                 id

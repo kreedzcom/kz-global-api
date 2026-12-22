@@ -41,8 +41,8 @@ private sealed class FlagOutcome {
 private data class LeaderboardResult(
     val recordId: Uuid,
     val isPb: Boolean,
-    val isWrNub: Boolean,
-    val isWrPro: Boolean,
+    val isGlobalBestNub: Boolean,
+    val isGlobalBestPro: Boolean,
 )
 
 class RecordService(
@@ -69,10 +69,10 @@ class RecordService(
             return RecordResult.Rejected("Player is banned")
         }
 
-        val wrRejection = checkWrImprovementRatio(payload)
-        if (wrRejection != null) {
-            metrics.recordRejected(RecordRejectReason.WR_RATIO)
-            return RecordResult.Rejected(wrRejection)
+        val globalBestRejection = checkGlobalBestTimeImprovementRatio(payload)
+        if (globalBestRejection != null) {
+            metrics.recordRejected(RecordRejectReason.GLOBAL_BEST_TIME_RATIO)
+            return RecordResult.Rejected(globalBestRejection)
         }
 
         val txResult = persistRecord(serverId, pluginVersionId, payload)
@@ -113,7 +113,7 @@ class RecordService(
             val serverId = row[MapRecordsTable.serverId]
             val checkpoints = row[MapRecordsTable.checkpoints]
 
-            val (isPb, isWrNub, isWrPro) = applyLeaderboardUpdates(steamid, mapName, recordId, timeMs, gochecks)
+            val (isPb, isGlobalBestNub, isGlobalBestPro) = applyLeaderboardUpdates(steamid, mapName, recordId, timeMs, gochecks)
 
             MapRecordsTable.update({ MapRecordsTable.id eq recordId }) {
                 it[leaderboardPending] = false
@@ -121,10 +121,10 @@ class RecordService(
                 it[MapRecordsTable.communityName] = communityName
             }
 
-            if (isWrNub || isWrPro) metrics.worldRecords.increment()
+            if (isGlobalBestNub || isGlobalBestPro) metrics.globalBestTimes.increment()
 
             Triple(
-                LeaderboardResult(recordId, isPb, isWrNub, isWrPro),
+                LeaderboardResult(recordId, isPb, isGlobalBestNub, isGlobalBestPro),
                 AddRecordPayload(steamid, mapName, timeMs, localUid, checkpoints, gochecks),
                 serverId,
             )
@@ -207,33 +207,33 @@ class RecordService(
         }
     }
 
-    private suspend fun checkWrImprovementRatio(payload: AddRecordPayload): String? {
-        val ratio = security.maxWrImprovementRatio ?: return null
+    private suspend fun checkGlobalBestTimeImprovementRatio(payload: AddRecordPayload): String? {
+        val ratio = security.maxGlobalBestTimeImprovementRatio ?: return null
         if (ratio <= 0.0 || ratio >= 1.0) return null
 
         val category = if (payload.gochecks == 0) "pro" else "nub"
-        val existingWrTime = withContext(ioDispatcher) {
+        val existingGlobalBestTime = withContext(ioDispatcher) {
             suspendTransaction {
-                val wr = WorldRecordsTable
+                val globalBest = GlobalBestTimesTable
                     .selectAll()
                     .where {
-                        (WorldRecordsTable.mapName eq payload.mapName) and
-                            (WorldRecordsTable.category eq category)
+                        (GlobalBestTimesTable.mapName eq payload.mapName) and
+                            (GlobalBestTimesTable.category eq category)
                     }
                     .singleOrNull()
                     ?: return@suspendTransaction null
 
                 MapRecordsTable
                     .selectAll()
-                    .where { MapRecordsTable.id eq wr[WorldRecordsTable.recordId] }
+                    .where { MapRecordsTable.id eq globalBest[GlobalBestTimesTable.recordId] }
                     .singleOrNull()
                     ?.get(MapRecordsTable.timeMs)
             }
         } ?: return null
 
-        val minAllowed = (existingWrTime * (1.0 - ratio)).toLong()
+        val minAllowed = (existingGlobalBestTime * (1.0 - ratio)).toLong()
         if (payload.timeMs < minAllowed) {
-            return "Time improves WR by more than allowed ratio"
+            return "Run exceeds the allowed improvement ratio for the global best time"
         }
         return null
     }
@@ -330,12 +330,12 @@ class RecordService(
     ): Triple<Boolean, Boolean, Boolean> =
         if (gochecks == 0) {
             val isPbPro = updateBestPro(steamid, mapName, recordId, timeMs)
-            val isWrPro = isPbPro && updateWorldRecord(mapName, "pro", recordId, timeMs)
-            Triple(isPbPro, false, isWrPro)
+            val isGlobalBestPro = isPbPro && updateGlobalBestTime(mapName, "pro", recordId, timeMs)
+            Triple(isPbPro, false, isGlobalBestPro)
         } else {
             val isPbNub = updateBestNub(steamid, mapName, recordId, timeMs)
-            val isWrNub = isPbNub && updateWorldRecord(mapName, "nub", recordId, timeMs)
-            Triple(isPbNub, isWrNub, false)
+            val isGlobalBestNub = isPbNub && updateGlobalBestTime(mapName, "nub", recordId, timeMs)
+            Triple(isPbNub, isGlobalBestNub, false)
         }
 
     private fun isUniqueConstraintViolation(t: Throwable): Boolean {
@@ -408,30 +408,30 @@ class RecordService(
         return false
     }
 
-    private fun updateWorldRecord(mapName: String, category: String, recordId: Uuid, timeMs: Long): Boolean {
-        val existing = WorldRecordsTable
+    private fun updateGlobalBestTime(mapName: String, category: String, recordId: Uuid, timeMs: Long): Boolean {
+        val existing = GlobalBestTimesTable
             .selectAll()
-            .where { (WorldRecordsTable.mapName eq mapName) and (WorldRecordsTable.category eq category) }
+            .where { (GlobalBestTimesTable.mapName eq mapName) and (GlobalBestTimesTable.category eq category) }
             .forUpdate()
             .singleOrNull()
 
         if (existing == null) {
-            WorldRecordsTable.insert {
-                it[WorldRecordsTable.mapName] = mapName
-                it[WorldRecordsTable.category] = category
-                it[WorldRecordsTable.recordId] = recordId
+            GlobalBestTimesTable.insert {
+                it[GlobalBestTimesTable.mapName] = mapName
+                it[GlobalBestTimesTable.category] = category
+                it[GlobalBestTimesTable.recordId] = recordId
             }
             return true
         }
 
         val existingTime = MapRecordsTable
             .selectAll()
-            .where { MapRecordsTable.id eq existing[WorldRecordsTable.recordId] }
+            .where { MapRecordsTable.id eq existing[GlobalBestTimesTable.recordId] }
             .single()[MapRecordsTable.timeMs]
 
         if (timeMs < existingTime) {
-            WorldRecordsTable.update({ (WorldRecordsTable.mapName eq mapName) and (WorldRecordsTable.category eq category) }) {
-                it[WorldRecordsTable.recordId] = recordId
+            GlobalBestTimesTable.update({ (GlobalBestTimesTable.mapName eq mapName) and (GlobalBestTimesTable.category eq category) }) {
+                it[GlobalBestTimesTable.recordId] = recordId
             }
             return true
         }
@@ -449,8 +449,12 @@ class RecordService(
                 payload.gochecks,
             ),
         )
-        if (result.isWrNub) eventBus.emit(KzEvent.NewWorldRecord(result.recordId, payload.steamid, payload.mapName, payload.timeMs, "nub"))
-        if (result.isWrPro) eventBus.emit(KzEvent.NewWorldRecord(result.recordId, payload.steamid, payload.mapName, payload.timeMs, "pro"))
+        if (result.isGlobalBestNub) {
+            eventBus.emit(KzEvent.NewGlobalBestTime(result.recordId, payload.steamid, payload.mapName, payload.timeMs, "nub"))
+        }
+        if (result.isGlobalBestPro) {
+            eventBus.emit(KzEvent.NewGlobalBestTime(result.recordId, payload.steamid, payload.mapName, payload.timeMs, "pro"))
+        }
 
         auditLogger.log("RECORD_SUBMITTED", serverId, buildJsonObject {
             put("record_id", result.recordId.toString())

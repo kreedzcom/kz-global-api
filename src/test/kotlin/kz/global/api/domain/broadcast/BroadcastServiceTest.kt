@@ -67,7 +67,7 @@ class BroadcastServiceTest {
     }
 
     @Test
-    fun `getMapInfo returns payload with null WRs when map exists but has no records`() = runTest {
+    fun `getMapInfo returns payload with null global best times when map exists but has no records`() = runTest {
         transaction { MapsTable.insertIgnore { it[name] = "kz_empty" } }
         val service = service()
 
@@ -75,10 +75,10 @@ class BroadcastServiceTest {
 
         assertNotNull(result)
         assertEquals("kz_empty", result.mapName)
-        assertNull(result.wrNubSteamid)
-        assertNull(result.wrNubTimeMs)
-        assertNull(result.wrProSteamid)
-        assertNull(result.wrProTimeMs)
+        assertNull(result.globalBestNubSteamid)
+        assertNull(result.globalBestNubTimeMs)
+        assertNull(result.globalBestProSteamid)
+        assertNull(result.globalBestProTimeMs)
         assertNull(result.type)
         assertNull(result.length)
         assertNull(result.difficulty)
@@ -105,33 +105,33 @@ class BroadcastServiceTest {
     }
 
     @Test
-    fun `getMapInfo returns correct nub world record data`() = runTest {
-        val recordId = insertRecord("kz_wrs", "STEAM_0:0:1", 30_000L, 10, 2)
+    fun `getMapInfo returns correct nub global best time data`() = runTest {
+        val recordId = insertRecord("kz_global_bests", "STEAM_0:0:1", 30_000L, 10, 2)
         transaction {
-            WorldRecordsTable.insert {
-                it[mapName] = "kz_wrs"
+            GlobalBestTimesTable.insert {
+                it[mapName] = "kz_global_bests"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
         val service = service()
 
-        val result = service.getMapInfo("kz_wrs")
+        val result = service.getMapInfo("kz_global_bests")
 
         assertNotNull(result)
-        assertEquals("STEAM_0:0:1", result.wrNubSteamid)
-        assertEquals(30_000L, result.wrNubTimeMs)
-        assertNull(result.wrProSteamid)
+        assertEquals("STEAM_0:0:1", result.globalBestNubSteamid)
+        assertEquals(30_000L, result.globalBestNubTimeMs)
+        assertNull(result.globalBestProSteamid)
     }
 
     @Test
-    fun `getMapInfo returns correct pro world record data`() = runTest {
+    fun `getMapInfo returns correct pro global best time data`() = runTest {
         val recordId = insertRecord("kz_pro", "STEAM_0:0:2", 25_000L, 0, 0)
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_pro"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
         val service = service()
@@ -139,25 +139,25 @@ class BroadcastServiceTest {
         val result = service.getMapInfo("kz_pro")
 
         assertNotNull(result)
-        assertNull(result.wrNubSteamid)
-        assertEquals("STEAM_0:0:2", result.wrProSteamid)
-        assertEquals(25_000L, result.wrProTimeMs)
+        assertNull(result.globalBestNubSteamid)
+        assertEquals("STEAM_0:0:2", result.globalBestProSteamid)
+        assertEquals(25_000L, result.globalBestProTimeMs)
     }
 
     @Test
-    fun `getMapInfo returns both nub and pro WR when both exist`() = runTest {
+    fun `getMapInfo returns both Nub and Pro global best times`() = runTest {
         val nubId = insertRecord("kz_both", "STEAM_0:0:1", 35_000L, 10, 3)
         val proId = insertRecord("kz_both", "STEAM_0:0:2", 28_000L, 0, 0, "uid-pro")
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_both"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = nubId
+                it[GlobalBestTimesTable.recordId] = nubId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_both"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = proId
+                it[GlobalBestTimesTable.recordId] = proId
             }
         }
         val service = service()
@@ -165,27 +165,27 @@ class BroadcastServiceTest {
         val result = service.getMapInfo("kz_both")
 
         assertNotNull(result)
-        assertEquals("STEAM_0:0:1", result.wrNubSteamid)
-        assertEquals(35_000L, result.wrNubTimeMs)
-        assertEquals("STEAM_0:0:2", result.wrProSteamid)
-        assertEquals(28_000L, result.wrProTimeMs)
+        assertEquals("STEAM_0:0:1", result.globalBestNubSteamid)
+        assertEquals(35_000L, result.globalBestNubTimeMs)
+        assertEquals("STEAM_0:0:2", result.globalBestProSteamid)
+        assertEquals(28_000L, result.globalBestProTimeMs)
     }
 
-    // ─── WR broadcast ────────────────────────────────────────────────────────
+    // ─── global best time broadcast ────────────────────────────────────────────────────────
     // A separate CoroutineScope on Dispatchers.Unconfined is used for BroadcastService so
     // that the long-lived subscribeToEvents coroutine doesn't keep the test runner alive.
     // runBlocking is used here (not runTest) because suspendTransaction dispatches on real
-    // Dispatchers.IO threads that are not controlled by the test scheduler. WR broadcast
+    // Dispatchers.IO threads that are not controlled by the test scheduler. Global best time broadcast
     // tests use withTimeout + polling so CI does not flake on slow Default-pool scheduling.
 
     @Test
-    fun `NewWorldRecord event triggers MAP_INFO to sessions on that map`() {
+    fun `NewGlobalBestTime event triggers MAP_INFO to sessions on that map`() {
         val recordId = insertRecord("kz_bc", "STEAM_0:0:99", 20_000L, 0, 0)
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_bc"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
 
@@ -202,7 +202,7 @@ class BroadcastServiceTest {
         runBlocking {
             registry.register(session1)
             registry.register(session2)
-            bus.emit(KzEvent.NewWorldRecord(recordId, "STEAM_0:0:99", "kz_bc", 20_000L, "pro"))
+            bus.emit(KzEvent.NewGlobalBestTime(recordId, "STEAM_0:0:99", "kz_bc", 20_000L, "pro"))
             withTimeout(5_000.milliseconds) {
                 while (sent1().none { it.msgType == MsgType.MAP_INFO }) {
                     delay(10.milliseconds)
@@ -217,7 +217,7 @@ class BroadcastServiceTest {
     }
 
     @Test
-    fun `a failed map lookup does not stop future world record broadcasts`() = runBlocking {
+    fun `a failed map lookup does not stop future global best time broadcasts`() = runBlocking {
         val map = "kz_recover"
         val id = insertRecord(map, "STEAM_0:0:99", 20_000L, 0, 0)
         val registry = ConnectedServersRegistry()
@@ -225,17 +225,17 @@ class BroadcastServiceTest {
         session.currentMap = map
         registry.register(session)
         val bus = KzEventBus()
-        val event = KzEvent.NewWorldRecord(id, "STEAM_0:0:99", map, 20_000L, "pro")
+        val event = KzEvent.NewGlobalBestTime(id, "STEAM_0:0:99", map, 20_000L, "pro")
         val uncaught = mutableListOf<Throwable>()
         val scope = CoroutineScope(Dispatchers.Unconfined + Job() + CoroutineExceptionHandler { _, e -> uncaught += e })
         BroadcastService(registry, bus, scope = scope)
         try {
             // Make the lookup fail for one event in the in-memory H2 database only.
-            transaction(TestDatabase.database) { exec("ALTER TABLE world_record RENAME TO unavailable_wr") }
+            transaction(TestDatabase.database) { exec("ALTER TABLE global_best_time RENAME TO unavailable_global_best") }
             try {
                 bus.emit(event)
             } finally {
-                transaction(TestDatabase.database) { exec("ALTER TABLE unavailable_wr RENAME TO world_record") }
+                transaction(TestDatabase.database) { exec("ALTER TABLE unavailable_global_best RENAME TO global_best_time") }
             }
             assertTrue(sent().isEmpty())
             bus.emit(event)
@@ -247,13 +247,13 @@ class BroadcastServiceTest {
     }
 
     @Test
-    fun `NewWorldRecord event does nothing when no sessions are on that map`() {
+    fun `NewGlobalBestTime event does nothing when no sessions are on that map`() {
         val recordId = insertRecord("kz_empty_map", "STEAM_0:0:99", 20_000L, 0, 0)
         transaction {
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_empty_map"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
 
@@ -262,7 +262,7 @@ class BroadcastServiceTest {
         BroadcastService(ConnectedServersRegistry(), bus, scope = serviceScope)
 
         runBlocking {
-            bus.emit(KzEvent.NewWorldRecord(recordId, "STEAM_0:0:99", "kz_empty_map", 20_000L, "pro"))
+            bus.emit(KzEvent.NewGlobalBestTime(recordId, "STEAM_0:0:99", "kz_empty_map", 20_000L, "pro"))
             delay(50.milliseconds)
         }
 

@@ -26,7 +26,7 @@ object MsgType {
     const val PLAYER_RECORDS = 104
     const val RECORD_ACK = 105
     const val FILE_ACK = 106
-    const val WR_BROADCAST = 107
+    // 107 is reserved. Global best times are broadcast via MAP_INFO.
     const val GET_REPLAY_ACK = 108
     const val DEL_RECORD_NOTIFY = 109
     const val ERROR = 199
@@ -114,10 +114,10 @@ data class HelloAckPayload(
 @Serializable
 data class MapInfoPayload(
     @SerialName("map_name") val mapName: String,
-    @SerialName("wr_nub_steamid") val wrNubSteamid: String? = null,
-    @SerialName("wr_nub_time_ms") val wrNubTimeMs: Long? = null,
-    @SerialName("wr_pro_steamid") val wrProSteamid: String? = null,
-    @SerialName("wr_pro_time_ms") val wrProTimeMs: Long? = null,
+    @SerialName("global_best_nub_steamid") val globalBestNubSteamid: String? = null,
+    @SerialName("global_best_nub_time_ms") val globalBestNubTimeMs: Long? = null,
+    @SerialName("global_best_pro_steamid") val globalBestProSteamid: String? = null,
+    @SerialName("global_best_pro_time_ms") val globalBestProTimeMs: Long? = null,
     val type: Int? = null,
     val length: Int? = null,
     val difficulty: Int? = null,

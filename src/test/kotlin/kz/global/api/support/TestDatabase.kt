@@ -22,26 +22,40 @@ object TestDatabase {
         migrations.target("8").load().migrate()
         val database = Database.connect(url = TEST_JDBC_URL, driver = "org.h2.Driver", user = "sa", password = "")
 
-        // H2 assigns a different name to the original unnamed UNIQUE constraint.
-        // Normalize it to PostgreSQL's name before applying V9 in the test database.
+        // V9 and V13 reference PostgreSQL's generated names for unnamed V2 constraints.
+        // H2 generates unrelated names, so match them by table, type and column first.
         transaction(database) {
-            val legacyConstraint = checkNotNull(exec("""
-                SELECT constraints.constraint_name
+            val constraints: Map<Pair<String, String>, String> = checkNotNull(exec("""
+                SELECT constraints.table_name, constraints.constraint_name,
+                       constraints.constraint_type, columns.column_name
                 FROM information_schema.table_constraints constraints
-                JOIN information_schema.key_column_usage columns
+                LEFT JOIN information_schema.key_column_usage columns
                   USING (constraint_catalog, constraint_schema, constraint_name)
                 WHERE constraints.table_schema = CURRENT_SCHEMA
-                  AND constraints.table_name = 'map_record'
-                  AND constraints.constraint_type = 'UNIQUE'
-                  AND columns.column_name = 'local_uid'
+                  AND (constraints.table_name = 'world_record'
+                    OR (constraints.table_name = 'map_record' AND constraints.constraint_type = 'UNIQUE'
+                        AND columns.column_name = 'local_uid'))
             """.trimIndent()) { rows ->
-                check(rows.next())
-                val name = rows.getString(1)
-                check(!rows.next())
-                name
+                buildMap<Pair<String, String>, String> {
+                    while (rows.next()) {
+                        val table = rows.getString(1)
+                        val column = rows.getString(4)
+                        val suffix = when (rows.getString(3)) {
+                            "UNIQUE" -> "local_uid_key"
+                            "PRIMARY KEY" -> "pkey"
+                            "FOREIGN KEY" -> "${column}_fkey"
+                            "CHECK" -> "category_check"
+                            else -> continue
+                        }
+                        put(table to rows.getString(2), "${table}_$suffix")
+                    }
+                }
             })
-            check(legacyConstraint.matches(Regex("[A-Za-z0-9_]+")))
-            exec("""ALTER TABLE map_record RENAME CONSTRAINT "$legacyConstraint" TO map_record_local_uid_key""")
+            for ((source, target) in constraints) {
+                val (table, name) = source
+                check(name.matches(Regex("[A-Za-z0-9_]+")))
+                exec("""ALTER TABLE $table RENAME CONSTRAINT "$name" TO $target""")
+            }
         }
         migrations.target(MigrationVersion.LATEST).load().migrate()
         database
@@ -57,7 +71,7 @@ object TestDatabase {
     fun truncateAll() {
         transaction(database) {
             listOf(
-                "world_record", "best_nub_record", "best_pro_record",
+                "global_best_time", "best_nub_record", "best_pro_record",
                 "map_record", "map_minimum_time", "replay_upload_session",
                 "event_log", "plugin_version", "game_server", "player", "map",
             ).forEach { table -> exec("DELETE FROM $table") }

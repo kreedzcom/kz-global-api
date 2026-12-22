@@ -22,15 +22,15 @@ data class RepairResult(
     val mapName: String,
     val recordId: Uuid,
     val localUid: String,
-    val previousWrProId: Uuid?,
-    val previousWrNubId: Uuid?,
-    val newWrProId: Uuid?,
-    val newWrNubId: Uuid?,
+    val previousGlobalBestProId: Uuid?,
+    val previousGlobalBestNubId: Uuid?,
+    val newGlobalBestProId: Uuid?,
+    val newGlobalBestNubId: Uuid?,
     val invalidated: Boolean,
 ) {
-    val wrProChanged: Boolean get() = previousWrProId != newWrProId
-    val wrNubChanged: Boolean get() = previousWrNubId != newWrNubId
-    val wrChanged: Boolean get() = wrProChanged || wrNubChanged
+    val globalBestProChanged: Boolean get() = previousGlobalBestProId != newGlobalBestProId
+    val globalBestNubChanged: Boolean get() = previousGlobalBestNubId != newGlobalBestNubId
+    val globalBestChanged: Boolean get() = globalBestProChanged || globalBestNubChanged
 }
 
 /** Acquire the server lock before the map lock for game-server writes. */
@@ -51,37 +51,37 @@ internal fun lockRecordMap(recordId: Uuid): Boolean {
 
 class LeaderboardRepairService {
 
-    fun captureWrIds(mapName: String): Pair<Uuid?, Uuid?> =
-        wrRecordId(mapName, "pro") to wrRecordId(mapName, "nub")
+    fun captureGlobalBestIds(mapName: String): Pair<Uuid?, Uuid?> =
+        globalBestRunId(mapName, "pro") to globalBestRunId(mapName, "nub")
 
     /**
-     * Rebuilds the affected player PB and both WR categories for the record's map.
+     * Rebuilds the affected player PB and both global best time categories for the record's map.
      * Must run inside an active transaction after the record mutation.
      *
-     * @param previousWrProId WR pro record id before mutation (capture before delete/patch)
-     * @param previousWrNubId WR nub record id before mutation
+     * @param previousGlobalBestProId ID of the Pro global best run before mutation (capture before delete/patch)
+     * @param previousGlobalBestNubId ID of the Nub global best run before mutation
      */
     fun repairForRecord(
         snapshot: RecordSnapshot,
         invalidated: Boolean,
-        previousWrProId: Uuid? = captureWrIds(snapshot.mapName).first,
-        previousWrNubId: Uuid? = captureWrIds(snapshot.mapName).second,
+        previousGlobalBestProId: Uuid? = captureGlobalBestIds(snapshot.mapName).first,
+        previousGlobalBestNubId: Uuid? = captureGlobalBestIds(snapshot.mapName).second,
     ): RepairResult {
         recomputePlayerBest(snapshot.playerSteamid, snapshot.mapName, isPro = true)
         recomputePlayerBest(snapshot.playerSteamid, snapshot.mapName, isPro = false)
-        recomputeWorldRecord(snapshot.mapName, "pro")
-        recomputeWorldRecord(snapshot.mapName, "nub")
+        recomputeGlobalBestTime(snapshot.mapName, "pro")
+        recomputeGlobalBestTime(snapshot.mapName, "nub")
 
-        val (newPro, newNub) = captureWrIds(snapshot.mapName)
+        val (newPro, newNub) = captureGlobalBestIds(snapshot.mapName)
 
         return RepairResult(
             mapName = snapshot.mapName,
             recordId = snapshot.id,
             localUid = snapshot.localUid,
-            previousWrProId = previousWrProId,
-            previousWrNubId = previousWrNubId,
-            newWrProId = newPro,
-            newWrNubId = newNub,
+            previousGlobalBestProId = previousGlobalBestProId,
+            previousGlobalBestNubId = previousGlobalBestNubId,
+            newGlobalBestProId = newPro,
+            newGlobalBestNubId = newNub,
             invalidated = invalidated,
         )
     }
@@ -150,43 +150,43 @@ class LeaderboardRepairService {
         }
     }
 
-    fun recomputeWorldRecord(mapName: String, category: String) {
+    fun recomputeGlobalBestTime(mapName: String, category: String) {
         val isPro = category == "pro"
-        val existing = wrRecordId(mapName, category)
+        val existing = globalBestRunId(mapName, category)
         val fastest = findFastestEligible(mapName, playerSteamid = null, isPro = isPro, incumbent = existing) ?: run {
-            WorldRecordsTable.deleteWhere {
-                (WorldRecordsTable.mapName eq mapName) and
-                    (WorldRecordsTable.category eq category)
+            GlobalBestTimesTable.deleteWhere {
+                (GlobalBestTimesTable.mapName eq mapName) and
+                    (GlobalBestTimesTable.category eq category)
             }
             return
         }
 
         val recordId = fastest[MapRecordsTable.id]
         if (existing == null) {
-            WorldRecordsTable.insert {
-                it[WorldRecordsTable.mapName] = mapName
-                it[WorldRecordsTable.category] = category
-                it[WorldRecordsTable.recordId] = recordId
+            GlobalBestTimesTable.insert {
+                it[GlobalBestTimesTable.mapName] = mapName
+                it[GlobalBestTimesTable.category] = category
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         } else {
-            WorldRecordsTable.update({
-                (WorldRecordsTable.mapName eq mapName) and
-                    (WorldRecordsTable.category eq category)
+            GlobalBestTimesTable.update({
+                (GlobalBestTimesTable.mapName eq mapName) and
+                    (GlobalBestTimesTable.category eq category)
             }) {
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
     }
 
-    private fun wrRecordId(mapName: String, category: String): Uuid? =
-        WorldRecordsTable
+    private fun globalBestRunId(mapName: String, category: String): Uuid? =
+        GlobalBestTimesTable
             .selectAll()
             .where {
-                (WorldRecordsTable.mapName eq mapName) and
-                    (WorldRecordsTable.category eq category)
+                (GlobalBestTimesTable.mapName eq mapName) and
+                    (GlobalBestTimesTable.category eq category)
             }
             .singleOrNull()
-            ?.get(WorldRecordsTable.recordId)
+            ?.get(GlobalBestTimesTable.recordId)
 
     private fun findFastestEligible(
         mapName: String,
@@ -214,7 +214,7 @@ class LeaderboardRepairService {
             .where { condition }
             .orderBy(MapRecordsTable.timeMs)
             .apply {
-                // Normal publication only replaces a WR on a strict improvement.
+                // Normal publication only replaces a global best time on a strict improvement.
                 if (incumbent != null) orderBy(MapRecordsTable.id eq incumbent, SortOrder.DESC)
                 if (playerSteamid == null) orderBy(MapRecordsTable.createdAt).orderBy(MapRecordsTable.id)
             }

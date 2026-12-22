@@ -172,7 +172,7 @@ class HelloHandlerTest {
     }
 
     @Test
-    fun `handle includes map info in HELLO_ACK when known map has a WR`() = runTest {
+    fun `handle includes map info in HELLO_ACK when known map has a global best time`() = runTest {
         insertPluginVersion("1.0.0", validChecksum)
         val srvId = serverId
         val pvId = insertPluginVersion("1.0.0-bis", ByteArray(16))
@@ -181,7 +181,7 @@ class HelloHandlerTest {
             MapsTable.insertIgnore { it[name] = "kz_canyon" }
             PlayersTable.upsert(PlayersTable.steamid) {
                 it[steamid] = "STEAM_0:0:1"
-                it[lastNickname] = "WrHolder"
+                it[lastNickname] = "GlobalBestHolder"
             }
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
@@ -194,10 +194,10 @@ class HelloHandlerTest {
                 it[localUid] = "uid-hello"
                 it[MapRecordsTable.pluginVersionId] = pvId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_canyon"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
         val (session, sent) = mockSession()

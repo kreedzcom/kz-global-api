@@ -124,13 +124,13 @@ class RecordServiceTest {
 
         transaction {
             assertNotNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_gc_pro") and (WorldRecordsTable.category eq "pro") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_gc_pro") and (GlobalBestTimesTable.category eq "pro") }
                     .singleOrNull(),
             )
             assertNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_gc_pro") and (WorldRecordsTable.category eq "nub") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_gc_pro") and (GlobalBestTimesTable.category eq "nub") }
                     .singleOrNull(),
             )
             assertNull(
@@ -150,7 +150,7 @@ class RecordServiceTest {
     }
 
     @Test
-    fun `submit with positive gochecks skips pro world record`() = runTest {
+    fun `submit with positive gochecks skips pro global best time`() = runTest {
         val payload = AddRecordPayload(
             steamid = steamid,
             mapName = "kz_gc_nub",
@@ -166,13 +166,13 @@ class RecordServiceTest {
 
         transaction {
             assertNotNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_gc_nub") and (WorldRecordsTable.category eq "nub") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_gc_nub") and (GlobalBestTimesTable.category eq "nub") }
                     .singleOrNull(),
             )
             assertNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_gc_nub") and (WorldRecordsTable.category eq "pro") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_gc_nub") and (GlobalBestTimesTable.category eq "pro") }
                     .singleOrNull(),
             )
         }
@@ -253,51 +253,51 @@ class RecordServiceTest {
     // ─── Leaderboard logic ───────────────────────────────────────────────────
 
     @Test
-    fun `pro run sets only pro world record`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_wr", 20_000L, "uid-wr", 0, 0)
+    fun `pro run sets only pro global best time`() = runTest {
+        val payload = AddRecordPayload(steamid, "kz_global_best", 20_000L, "uid-global-best", 0, 0)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
         assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_wr") and (WorldRecordsTable.category eq "nub") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_global_best") and (GlobalBestTimesTable.category eq "nub") }
                     .singleOrNull(),
             )
             assertNotNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_wr") and (WorldRecordsTable.category eq "pro") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_global_best") and (GlobalBestTimesTable.category eq "pro") }
                     .singleOrNull(),
             )
         }
     }
 
     @Test
-    fun `nub run with gochecks sets only nub world record`() = runTest {
-        val payload = AddRecordPayload(steamid, "kz_nub", 40_000L, "uid-nub-wr", 10, 3)
+    fun `nub run with gochecks sets only nub global best time`() = runTest {
+        val payload = AddRecordPayload(steamid, "kz_nub", 40_000L, "uid-nub-global-best", 10, 3)
 
         val result = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, payload))
         assertTrue(service.finalizePendingLeaderboard(result.recordId, "replays/${result.recordId}.krpz"))
 
         transaction {
             assertNotNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_nub") and (WorldRecordsTable.category eq "nub") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_nub") and (GlobalBestTimesTable.category eq "nub") }
                     .singleOrNull(),
-                "Nub WR should be set",
+                "Nub global best time should be set",
             )
             assertNull(
-                WorldRecordsTable.selectAll()
-                    .where { (WorldRecordsTable.mapName eq "kz_nub") and (WorldRecordsTable.category eq "pro") }
+                GlobalBestTimesTable.selectAll()
+                    .where { (GlobalBestTimesTable.mapName eq "kz_nub") and (GlobalBestTimesTable.category eq "pro") }
                     .singleOrNull(),
-                "Pro WR should not be set for a nub run",
+                "Pro global best time should not be set for a nub run",
             )
         }
     }
 
     @Test
-    fun `faster run replaces world record`() = runTest {
+    fun `faster run replaces global best time`() = runTest {
         val slow = AddRecordPayload(steamid, "kz_race", 50_000L, "uid-slow", 0, 0)
         val slowResult = assertIs<RecordResult.Accepted>(service.submit(serverId, pluginVersionId, slow))
         assertTrue(service.finalizePendingLeaderboard(slowResult.recordId, "replays/${slowResult.recordId}.krpz"))
@@ -314,15 +314,15 @@ class RecordServiceTest {
         assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
 
         transaction {
-            val wr = WorldRecordsTable.selectAll()
-                .where { (WorldRecordsTable.mapName eq "kz_race") and (WorldRecordsTable.category eq "pro") }
+            val globalBest = GlobalBestTimesTable.selectAll()
+                .where { (GlobalBestTimesTable.mapName eq "kz_race") and (GlobalBestTimesTable.category eq "pro") }
                 .single()
-            assertEquals(fastResult.recordId, wr[WorldRecordsTable.recordId])
+            assertEquals(fastResult.recordId, globalBest[GlobalBestTimesTable.recordId])
         }
     }
 
     @Test
-    fun `slower run does not replace world record`() = runTest {
+    fun `slower run does not replace global best time`() = runTest {
         val fast = AddRecordPayload(steamid, "kz_hold", 20_000L, "uid-hold-fast", 0, 0)
         val fastResult = service.submit(serverId, pluginVersionId, fast) as RecordResult.Accepted
         assertTrue(service.finalizePendingLeaderboard(fastResult.recordId, "replays/${fastResult.recordId}.krpz"))
@@ -346,10 +346,10 @@ class RecordServiceTest {
                 }
                 .single()
             assertEquals(slowResult.recordId, slowBest[BestProRecordsTable.recordId])
-            val wr = WorldRecordsTable.selectAll()
-                .where { (WorldRecordsTable.mapName eq "kz_hold") and (WorldRecordsTable.category eq "pro") }
+            val globalBest = GlobalBestTimesTable.selectAll()
+                .where { (GlobalBestTimesTable.mapName eq "kz_hold") and (GlobalBestTimesTable.category eq "pro") }
                 .single()
-            assertEquals(fastResult.recordId, wr[WorldRecordsTable.recordId])
+            assertEquals(fastResult.recordId, globalBest[GlobalBestTimesTable.recordId])
         }
     }
 

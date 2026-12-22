@@ -1,13 +1,13 @@
 # Public REST API
 
-Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. Each public map has an eligible global world record.
+Use HTTPS on the deployment's API hostname. Browser clients can issue credential-free requests from any origin. A global best time is the fastest eligible run for a map and category across participating servers.
 
-- `GET /v1/overview` returns aggregate counts for ranked maps, ranked players, current world records, and current world records with a retained replay. The counts can be cached for up to five minutes.
+- `GET /v1/overview` returns counts for `ranked_maps`, `ranked_players`, `global_best_times` and `global_best_time_replays`. The last count includes only global best times with a retained replay. The counts can be cached for up to five minutes.
 - `GET /v1/maps` lists ranked maps by name. Each response includes `total_count`, the number of distinct ranked maps across all pages. Use `?page=2&limit=20` to jump to maps 21 through 40. Pages start at 1. A page beyond the last returns an empty list and the total. Use either `page` or `cursor` in a request.
-- `GET /v1/world-records` lists current records by map name and category by default. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only world records with an associated replay. Set `sort` to `map`, `jumper` (nickname), `category`, `time`, `checkpoints`, or `gochecks`. Prefix the field with `-` for descending order, as in `sort=-time`. Ties use ascending map name and category.
-- `GET /v1/replays` lists eligible runs with retained replays, including runs outside the current best-time tables. Filter by `category` or an exact `map` name. Set `best_only=true` to limit the feed to current Best Times. Each item includes `submitted_at` in UTC. Results sort newest first by submission time, then by run ID descending. Use `/v1/records/{id}/replay` to watch a specific run.
+- `GET /v1/global-best-times` lists global best times by map name and category by default. Filter by `category` or an exact `map` name. Use `has_replay=true` to list only global best times with an associated replay. Set `sort` to `map`, `jumper` (nickname), `category`, `time`, `checkpoints`, or `gochecks`. Prefix the field with `-` for descending order, as in `sort=-time`. Ties use ascending map name and category.
+- `GET /v1/replays` lists eligible runs with retained replays, including runs outside the current best-time tables. Filter by `category` or an exact `map` name. Set `best_only=true` to limit the feed to current global best times. Each item includes `submitted_at` in UTC. Results sort newest first by submission time, then by run ID descending. Use `/v1/records/{id}/replay` to watch a specific run.
 - `GET /v1/maps/{map}/leaderboard` lists one personal best per runner for the selected category, ordered by ascending time and then SteamID. A ranked map with no entries in the selected category has an empty collection.
-- `GET /v1/maps/{map}/replay` redirects to the current WR's compressed KRP file using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
+- `GET /v1/maps/{map}/replay` redirects to the compressed KRP replay of the current global best time using HTTP 307. Follow the redirect with GET. The signed URL expires after five minutes. Request the API resource again for a fresh URL.
 
 - `GET /v1/players` lists runners with an eligible personal best, ordered by SteamID.
 - `GET /v1/players/{steamid}/personal-bests` lists their bests by map, pro before nub. Accepts an optional category filter and returns an empty collection when there are no matches.
@@ -21,10 +21,10 @@ Map-specific resources default to `pro`. Map names are case-sensitive. A missing
 
 Add `page=1` or another positive page number to either player collection to opt into numbered pages. Pass `limit` as usual. Each response contains `items`, `page`, `total_pages` and `total_count` for the filtered results. Pages beyond the end are empty. Use the next Link or request a specific page. Do not mix `page` and `cursor`.
 
-- `/v1/players?page=1&search=runner&sort=-last_seen` matches a literal substring of the nickname or SteamID, ignoring case (64 characters maximum). Sort by `nickname`, `last_seen`, `personal_bests`, `maps` or `world_records`. The default is `-last_seen`. Ties use ascending SteamID.
-- `/v1/players/STEAM_0:0:1/personal-bests?page=1&category=pro&search=kz_&sort=-submitted_at` searches map names the same way (255 characters maximum). Sort by `map` (default), `time` or `submitted_at`. Each item includes its UTC submission date and `is_world_record`. The unfiltered `player` summary remains available on empty pages and is omitted for unranked SteamIDs.
+- `/v1/players?page=1&search=runner&sort=-last_seen` matches a literal substring of the nickname or SteamID, ignoring case (64 characters maximum). Sort by `nickname`, `last_seen`, `personal_bests`, `maps` or `global_best_times`. The default is `-last_seen`. Ties use ascending SteamID.
+- `/v1/players/STEAM_0:0:1/personal-bests?page=1&category=pro&search=kz_&sort=-submitted_at` searches map names the same way (255 characters maximum). Sort by `map` (default), `time` or `submitted_at`. Each item includes its UTC submission date and `is_global_best_time`. The unfiltered `player` summary remains available on empty pages and is omitted for unranked SteamIDs.
 
-Both `search` and `sort` require numbered mode. Prefix a sort with `-` for descending order. Player stats include distinct maps with personal bests, Pro and Nub counts for current personal bests, standing world records and all eligible runs including superseded times. All dates use UTC. First seen records the first appearance, last run the most recent eligible submission, and last seen the later of a recorded join or eligible submission. It does not indicate continuous presence or a disconnect time.
+Both `search` and `sort` require numbered mode. Prefix a sort with `-` for descending order. Player stats include distinct maps with personal bests, Pro and Nub counts for current personal bests, standing global best times and all eligible runs including superseded times. All dates use UTC. First seen records the first appearance, last run the most recent eligible submission, and last seen the later of a recorded join or eligible submission. It does not indicate continuous presence or a disconnect time.
 
 ## Reading cursor collections
 
@@ -34,9 +34,9 @@ Successful pages have an ETag and permit up to 15 seconds of caching. Send `If-N
 
 ```sh
 curl -i "https://${API_DOMAIN}/v1/maps?limit=5"
-curl "https://${API_DOMAIN}/v1/world-records?category=nub"
+curl "https://${API_DOMAIN}/v1/global-best-times?category=nub"
 curl "https://${API_DOMAIN}/v1/maps/${MAP}/leaderboard?category=pro"
-curl --fail --location "https://${API_DOMAIN}/v1/maps/${MAP}/replay?category=pro" -o wr.krpz
+curl --fail --location "https://${API_DOMAIN}/v1/maps/${MAP}/replay?category=pro" -o global-best-time.krpz
 ```
 
 Invalid parameters return 400. Unsupported methods return 405 with an Allow header. The default edge quota is 20 requests per second per source IP with a burst of 40. A rate-limited client receives 429. A saturated public reader returns 503 with `Retry-After`. Honor that header when present and back off on repeated throttling. Application errors use `application/problem+json`. Edge-generated responses can have a different content type.

@@ -40,23 +40,23 @@ Binary frames are used exclusively for **replay chunk uploads** (see below).
 | `2` | `MAP_CHANGE` | Server changed map |
 | `3` | `PLAYER_JOIN` | Player connected to the server |
 | `4` | `PLAYER_LEAVE` | Player disconnected |
-| `5` | `WANT_MAP_INFO` | Request current WR data for a map |
+| `5` | `WANT_MAP_INFO` | Request current global best time data for a map |
 | `6` | `WANT_COURSE_TOP` | Request leaderboard for a map / category |
 | `7` | `WANT_PLAYER_RECORDS` | Request a player's personal records on a map |
 | `8` | `ADD_RECORD` | Submit a completed run |
-| `9` | `GET_REPLAY` | Request presigned URL for the current map's WR replay |
+| `9` | `GET_REPLAY` | Request presigned URL for the current map's global best time replay |
 
 ### Outbound (API → plugin)
 
 | `msg_type` | Name | Description |
 |------------|------|-------------|
 | `101` | `HELLO_ACK` | Connection accepted; includes heartbeat interval and optional map info |
-| `102` | `MAP_INFO` | WR data for a map; also pushed to all servers on the same map when a world record changes (`msg_id` is `0`) |
+| `102` | `MAP_INFO` | Global best times for a map. All servers on that map receive changes with `msg_id` set to `0`. |
 | `103` | `COURSE_TOP` | Leaderboard entries |
 | `104` | `PLAYER_RECORDS` | A player's personal times |
 | `105` | `RECORD_ACK` | Confirmation of a submitted run |
 | `106` | `FILE_ACK` | Confirmation of a replay upload |
-| `108` | `GET_REPLAY_ACK` | Presigned HTTPS URL for the WR replay |
+| `108` | `GET_REPLAY_ACK` | Presigned HTTPS URL for the global best time replay |
 | `109` | `DEL_RECORD_NOTIFY` | Admin invalidated a record; delete local replay (`msg_id` is `0`) |
 | `199` | `ERROR` | Error response |
 
@@ -87,7 +87,7 @@ Binary frames are used exclusively for **replay chunk uploads** (see below).
 }
 ```
 
-`map_info` is included whenever the map exists in the API database (see `MAP_INFO` below). WR-related fields may be `null` if no world record exists yet for that category.
+`map_info` is included whenever the map exists in the API database (see `MAP_INFO` below). The SteamID and time may be `null` for a category with no eligible run.
 
 ---
 
@@ -108,17 +108,17 @@ Response:
 ```json
 {
   "map_name": "kz_canyon",
-  "wr_nub_steamid":  "STEAM_0:0:12345",
-  "wr_nub_time_ms":  35420,
-  "wr_pro_steamid":  "STEAM_0:0:67890",
-  "wr_pro_time_ms":  28100,
+  "global_best_nub_steamid":  "STEAM_0:0:12345",
+  "global_best_nub_time_ms":  35420,
+  "global_best_pro_steamid":  "STEAM_0:0:67890",
+  "global_best_pro_time_ms":  28100,
   "type": 1,
   "length": 2,
   "difficulty": 4
 }
 ```
 
-WR fields are `null` when no world record exists for that category. Map metadata fields are omitted or `null` when not set on the `map` row.
+Each category has a SteamID and a global best time in milliseconds. Both fields can be absent or `null` when there is no eligible run. Map metadata fields are omitted or `null` when not set on the `map` row.
 
 **`type`** (integer, cs16kz `KZM_*` map type):
 
@@ -270,9 +270,9 @@ Only records that are not flagged and not waiting on a replay (`leaderboard_pend
 
 ---
 
-### World record push (uses `MAP_INFO` / 102)
+### Global best time push (uses `MAP_INFO` / 102)
 
-When a world record changes, the API pushes **`MAP_INFO` (`msg_type` 102)** with `msg_id` `0` to every connected game server currently on that map (same JSON shape as the `WANT_MAP_INFO` response). There is no separate `WR_BROADCAST` message type in the current implementation. Servers that are offline or on another map miss the push and resync on the next `MAP_CHANGE` or `WANT_MAP_INFO`.
+When a global best time changes, the API pushes **`MAP_INFO` (`msg_type` 102)** with `msg_id` `0` to every connected game server currently on that map (same JSON shape as the `WANT_MAP_INFO` response). Servers that are offline or on another map resync on the next `MAP_CHANGE` or `WANT_MAP_INFO`.
 
 ### `GET_REPLAY` (9)
 
@@ -282,7 +282,7 @@ When a world record changes, the API pushes **`MAP_INFO` (`msg_type` 102)** with
 
 - Rate-limited (same bucket as `WANT_COURSE_TOP`).
 - **`map_name` must match the session's current map** — cross-map requests are rejected with `ERROR`.
-- Returns presigned URL for the **world record replay** only. **Pro WR replay is returned when available.** Nub is returned only when the map has no pro WR. If a pro WR exists but its replay is not uploaded yet, the request fails with `ERROR` (no nub fallback).
+- Returns a presigned URL for the **Pro global best time replay**. The API selects Nub only if the map has no Pro global best time. If the Pro run exists but its replay is unavailable, the request fails with `ERROR`.
 
 ### `GET_REPLAY_ACK` (108)
 
@@ -342,7 +342,7 @@ After a run is accepted with `RECORD_ACK`, the plugin may upload the replay as a
 
 Once all chunks are received and CRC-validated, the API assembles them and verifies the ZSTD magic header (`0x28 0xB5 0x2F 0xFD`). It then decompresses the body (capped at 100 MiB) and validates KRP v1 (112-byte frames) or v2 (124-byte frames) using the header version and section sizes. Frame bytes are not reconstructed. The 256-byte header must match the submitted run's SteamID, map name, checkpoints, and gochecks.
 
-For a pending run, the API stages each upload under a unique object key, then commits a single replay outcome for the record. Personal-best and world-record updates commit with the chosen replay key. An interrupted upload can retry under the same record ID. The API prunes files outside the replay retention limit. A replay that does not decode or whose header does not match is kept off the leaderboards and stored for review. Its record is flagged when the evidence key commits. A storage failure returns `status: false` so the upload can retry.
+For a pending run, the API stages each upload under a unique object key, then commits a single replay outcome for the record. Personal-best and global best time updates commit with the chosen replay key. An interrupted upload can retry under the same record ID. The API prunes files outside the replay retention limit. A replay that does not decode or whose header does not match is kept off the leaderboards and stored for review. Its record is flagged when the evidence key commits. A storage failure returns `status: false` so the upload can retry.
 
 `FILE_ACK` (106) response:
 

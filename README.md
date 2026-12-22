@@ -5,7 +5,9 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=kreedzcom_kz-global-api&metric=coverage)](https://sonarcloud.io/summary/new_code?id=kreedzcom_kz-global-api)
 [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=kreedzcom_kz-global-api&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=kreedzcom_kz-global-api)
 
-Global record backend for CS 1.6 KZ (Kreedz). Game servers running the [cs16kz](https://github.com/nquinquenel/cs16kz) plugin connect via WebSocket to submit runs, fetch map records, and receive world record broadcasts.
+KZ Global tracks the fastest eligible CS 1.6 Kreedz runs across participating servers. Game servers running the [cs16kz](https://github.com/nquinquenel/cs16kz) plugin connect via WebSocket to submit runs, fetch map rankings, and receive global best time broadcasts.
+
+For upgrades to V13, [plan a maintenance window](docs/database-schema.md#upgrading-to-v13) and update all clients together.
 
 ## Contributing
 

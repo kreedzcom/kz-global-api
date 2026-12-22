@@ -17,6 +17,23 @@ import kotlin.test.assertEquals
 class KzMetricsTest {
 
     @Test
+    fun `Prometheus exports global best times and the improvement limit rejection reason`() {
+        val prometheus = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        try {
+            val counters = KzMetrics(prometheus, registry)
+
+            counters.globalBestTimes.increment()
+            counters.recordRejected(RecordRejectReason.GLOBAL_BEST_TIME_RATIO)
+
+            val samples = prometheus.scrape().lines()
+            assertTrue(samples.any { it.startsWith("kz_global_best_times_total 1.0") })
+            assertTrue(samples.any { it.startsWith("kz_records_rejected_total{reason=\"global_best_time_ratio\"} 1.0") })
+        } finally {
+            prometheus.close()
+        }
+    }
+
+    @Test
     fun `record persistence exports histogram buckets for Grafana quantiles`() {
         val prometheus = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         try {

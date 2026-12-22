@@ -31,7 +31,7 @@ data class RankedRun(
     val gochecks: Int,
     @SerialName("has_replay") val hasReplay: Boolean,
     @SerialName("submitted_at") val submittedAt: String? = null,
-    @SerialName("is_world_record") val isWorldRecord: Boolean? = null,
+    @SerialName("is_global_best_time") val isGlobalBestTime: Boolean? = null,
 )
 
 @Serializable
@@ -52,12 +52,12 @@ data class RecordDetail(
 data class RankedOverview(
     @SerialName("ranked_maps") val rankedMaps: Long,
     @SerialName("ranked_players") val rankedPlayers: Long,
-    @SerialName("world_records") val worldRecords: Long,
-    @SerialName("world_record_replays") val worldRecordReplays: Long,
+    @SerialName("global_best_times") val globalBestTimes: Long,
+    @SerialName("global_best_time_replays") val globalBestTimeReplays: Long,
 )
 
 class PublicRankings {
-    private val wr = WorldRecordsTable
+    private val globalBests = GlobalBestTimesTable
     private val runs = MapRecordsTable
     private val players = PlayersTable
 
@@ -69,54 +69,54 @@ class PublicRankings {
         }
     }
 
-    private fun eligibleWorldRecords() = (wr innerJoin runs)
-        .select(wr.mapName)
+    private fun eligibleGlobalBestTimes() = (globalBests innerJoin runs)
+        .select(globalBests.mapName)
         .where { runs.leaderboardEligible() }
 
     suspend fun overview(): RankedOverview = read {
-        val mapCount = wr.mapName.countDistinct()
-        val recordCount = wr.recordId.count()
+        val mapCount = globalBests.mapName.countDistinct()
+        val recordCount = globalBests.recordId.count()
         val replayCount = runs.replayR2Key.count()
-        val totals = (wr innerJoin runs).select(mapCount, recordCount, replayCount)
+        val totals = (globalBests innerJoin runs).select(mapCount, recordCount, replayCount)
             .where { runs.leaderboardEligible() }.single()
         RankedOverview(totals[mapCount], rankedPlayers().count(), totals[recordCount], totals[replayCount])
     }
 
     suspend fun maps(after: String?, count: Int, offset: Long): RankedMapList = read {
-        val total = eligibleWorldRecords().withDistinct().count()
+        val total = eligibleGlobalBestTimes().withDistinct().count()
         if (offset >= total) return@read RankedMapList(emptyList(), total)
-        val items = eligibleWorldRecords().withDistinct()
-            .apply { if (after != null) andWhere { wr.mapName greater after } }
-            .orderBy(wr.mapName).limit(count).offset(offset).map { RankedMap(it[wr.mapName]) }
+        val items = eligibleGlobalBestTimes().withDistinct()
+            .apply { if (after != null) andWhere { globalBests.mapName greater after } }
+            .orderBy(globalBests.mapName).limit(count).offset(offset).map { RankedMap(it[globalBests.mapName]) }
         RankedMapList(items, total)
     }
 
-    suspend fun worldRecords(
+    suspend fun globalBestTimes(
         map: String?, category: String?, after: List<String>, count: Int, replaysOnly: Boolean = false,
-        sort: WorldRecordSort = WorldRecordSort.default,
+        sort: GlobalBestTimeSort = GlobalBestTimeSort.default,
     ): List<RankedRun> = read {
-        (wr innerJoin runs innerJoin players).select(runFields() + wr.category)
+        (globalBests innerJoin runs innerJoin players).select(runFields() + globalBests.category)
             .where { runs.leaderboardEligible() }
             .apply {
-                if (map != null) andWhere { wr.mapName eq map }
+                if (map != null) andWhere { globalBests.mapName eq map }
                 if (replaysOnly) andWhere { runs.replayR2Key.isNotNull() }
-                if (category != null) andWhere { wr.category eq category }
+                if (category != null) andWhere { globalBests.category eq category }
                 sort.applyTo(this, after)
             }
-            .limit(count).map { run(it, it[wr.category]) }
+            .limit(count).map { run(it, it[globalBests.category]) }
     }
 
     suspend fun recentReplays(
         map: String?, category: String?, after: List<String>, count: Int, bestOnly: Boolean,
     ): List<RankedRun> = read {
-        val source = if (bestOnly) wr innerJoin runs innerJoin players else runs innerJoin players
-        val mapColumn = if (bestOnly) wr.mapName else runs.mapName
+        val source = if (bestOnly) globalBests innerJoin runs innerJoin players else runs innerJoin players
+        val mapColumn = if (bestOnly) globalBests.mapName else runs.mapName
         source.select(runFields() + runs.createdAt)
             .where { runs.leaderboardEligible() and runs.replayR2Key.isNotNull() }
             .apply {
                 if (map != null) andWhere { mapColumn eq map }
                 if (category != null) andWhere {
-                    if (bestOnly) wr.category eq category
+                    if (bestOnly) globalBests.category eq category
                     else if (category == "pro") runs.gochecks eq 0
                     else runs.gochecks greater 0
                 }
@@ -132,7 +132,7 @@ class PublicRankings {
     }
 
     suspend fun leaderboard(map: String, category: String, after: List<String>, count: Int): List<RankedRun>? = read {
-        if (eligibleWorldRecords().andWhere { wr.mapName eq map }.limit(1).empty()) return@read null
+        if (eligibleGlobalBestTimes().andWhere { globalBests.mapName eq map }.limit(1).empty()) return@read null
         val best = if (category == "pro") BestProRecordsTable else BestNubRecordsTable
         val mapColumn = if (category == "pro") BestProRecordsTable.mapName else BestNubRecordsTable.mapName
         (best innerJoin runs).join(players, JoinType.INNER, runs.playerSteamid, players.steamid)
@@ -148,8 +148,8 @@ class PublicRankings {
     }
 
     suspend fun replayKey(map: String, category: String): String? = read {
-        (wr innerJoin runs).select(runs.replayR2Key)
-            .where { (wr.mapName eq map) and (wr.category eq category) and runs.leaderboardEligible() }
+        (globalBests innerJoin runs).select(runs.replayR2Key)
+            .where { (globalBests.mapName eq map) and (globalBests.category eq category) and runs.leaderboardEligible() }
             .singleOrNull()?.get(runs.replayR2Key)
     }
 
@@ -178,8 +178,8 @@ class PublicRankings {
 
     private fun bestsQuery(steamid: String, category: String?, details: Boolean): Query {
         val source = runs innerJoin players
-        val query = if (details) source.join(wr, JoinType.LEFT, runs.id, wr.recordId)
-            .select(runFields() + runs.createdAt + wr.recordId) else source.select(runFields())
+        val query = if (details) source.join(globalBests, JoinType.LEFT, runs.id, globalBests.recordId)
+            .select(runFields() + runs.createdAt + globalBests.recordId) else source.select(runFields())
         return query
             .where {
                 (runs.playerSteamid eq steamid) and runs.leaderboardEligible() and (
@@ -206,7 +206,7 @@ class PublicRankings {
         val mapOrder = if (request.column == "map") request.direction else SortOrder.ASC
         val items = query.orderBy(runs.mapName to mapOrder, categoryOrder to SortOrder.ASC)
             .limit(request.limit).offset(request.offset).map {
-                run(it, categoryOf(it), it[runs.createdAt].toString()).copy(isWorldRecord = it.getOrNull(wr.recordId) != null)
+                run(it, categoryOf(it), it[runs.createdAt].toString()).copy(isGlobalBestTime = it.getOrNull(globalBests.recordId) != null)
             }
         request.result(items, total, player)
     }

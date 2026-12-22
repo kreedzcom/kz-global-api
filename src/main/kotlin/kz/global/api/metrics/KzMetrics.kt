@@ -10,7 +10,7 @@ import kz.global.api.ws.ConnectedServersRegistry
 
 object RecordRejectReason {
     const val BANNED = "banned"
-    const val WR_RATIO = "wr_ratio"
+    const val GLOBAL_BEST_TIME_RATIO = "global_best_time_ratio"
     const val BELOW_MIN_TIME = "below_min_time"
     const val DUPLICATE = "duplicate"
 }
@@ -31,8 +31,8 @@ class KzMetrics(
         .description("Total number of records accepted and persisted")
         .register(meterRegistry)
 
-    val worldRecords: Counter = Counter.builder("kz_world_records_total")
-        .description("Total number of world records set since startup")
+    val globalBestTimes: Counter = Counter.builder("kz_global_best_times_total")
+        .description("Total number of global best times set since startup")
         .register(meterRegistry)
 
     val replayUploads: Counter = Counter.builder("kz_replay_uploads_total")

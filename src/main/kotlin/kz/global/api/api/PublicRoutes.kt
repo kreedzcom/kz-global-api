@@ -144,9 +144,9 @@ fun Route.publicRoutes(maxConcurrent: Int = 4, clock: TimeSource = TimeSource.Mo
                 query.page(maps.items) { listOf(it.name) }.copy(totalCount = maps.totalCount)
             }
         }
-        publicResource("/world-records", PublicResource.WORLD_RECORDS) { query ->
+        publicResource("/global-best-times", PublicResource.GLOBAL_BEST_TIMES) { query ->
             reads.collection(this, query) {
-                val runs = reads.rankings.worldRecords(
+                val runs = reads.rankings.globalBestTimes(
                     query.subject, query.category, query.after, query.limit + 1, query.replaysOnly, query.sort,
                 )
                 query.page(runs, query.sort::cursorKeys)

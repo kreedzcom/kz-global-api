@@ -61,8 +61,8 @@ class GetReplayHandlerTest {
     }
 
     @Test
-    fun `handle returns presigned URL for pro WR replay`() = runTest {
-        insertWrRecord("kz_replay", "pro", "0_00020000_steam_abc", "replays/pro.krpz")
+    fun `handle returns presigned URL for pro global best time replay`() = runTest {
+        insertGlobalBestRun("kz_replay", "pro", "0_00020000_steam_abc", "replays/pro.krpz")
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_replay"
 
@@ -78,9 +78,9 @@ class GetReplayHandlerTest {
     }
 
     @Test
-    fun `handle prefers pro WR over nub when both have replays`() = runTest {
-        insertWrRecord("kz_both", "nub", "1_00030000_steam_nub", "replays/nub.krpz", gochecks = 2)
-        insertWrRecord("kz_both", "pro", "0_00020000_steam_pro", "replays/pro.krpz", gochecks = 0)
+    fun `handle prefers pro global best time over nub when both have replays`() = runTest {
+        insertGlobalBestRun("kz_both", "nub", "1_00030000_steam_nub", "replays/nub.krpz", gochecks = 2)
+        insertGlobalBestRun("kz_both", "pro", "0_00020000_steam_pro", "replays/pro.krpz", gochecks = 0)
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_both"
 
@@ -91,7 +91,7 @@ class GetReplayHandlerTest {
     }
 
     @Test
-    fun `handle returns error when pro WR exists but has no replay`() = runTest {
+    fun `handle returns error when pro global best time exists but has no replay`() = runTest {
         val nubId = uuidV7()
         val proId = uuidV7()
         val srvId = serverId
@@ -125,15 +125,15 @@ class GetReplayHandlerTest {
                 it[MapRecordsTable.localUid] = "0_00020000_steam_pro"
                 it[MapRecordsTable.pluginVersionId] = pvId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_pro_missing"
                 it[category] = "nub"
-                it[WorldRecordsTable.recordId] = nubId
+                it[GlobalBestTimesTable.recordId] = nubId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_pro_missing"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = proId
+                it[GlobalBestTimesTable.recordId] = proId
             }
         }
         val (session, sent) = mockSession(1)
@@ -146,7 +146,7 @@ class GetReplayHandlerTest {
 
     @Test
     fun `handle rejects request for map not matching session`() = runTest {
-        insertWrRecord("kz_map_a", "pro", "0_00020000_steam_a", "replays/a.krpz")
+        insertGlobalBestRun("kz_map_a", "pro", "0_00020000_steam_a", "replays/a.krpz")
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_map_b"
 
@@ -156,7 +156,7 @@ class GetReplayHandlerTest {
     }
 
     @Test
-    fun `handle returns error when no WR replay exists`() = runTest {
+    fun `handle returns error when no global best time replay exists`() = runTest {
         val (session, sent) = mockSession(1)
         session.currentMap = "kz_noreplay"
         transaction { MapsTable.insertIgnore { it[name] = "kz_noreplay" } }
@@ -182,7 +182,7 @@ class GetReplayHandlerTest {
         data = Json.encodeToJsonElement(GetReplayPayload(map)),
     )
 
-    private fun insertWrRecord(
+    private fun insertGlobalBestRun(
         map: String,
         category: String,
         localUid: String,
@@ -210,10 +210,10 @@ class GetReplayHandlerTest {
                 it[MapRecordsTable.pluginVersionId] = pvId
                 it[MapRecordsTable.replayR2Key] = r2Key
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = map
-                it[WorldRecordsTable.category] = category
-                it[WorldRecordsTable.recordId] = id
+                it[GlobalBestTimesTable.category] = category
+                it[GlobalBestTimesTable.recordId] = id
             }
         }
         return id

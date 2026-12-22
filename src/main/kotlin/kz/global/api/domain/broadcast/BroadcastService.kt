@@ -32,13 +32,13 @@ class BroadcastService(
 
     private suspend fun subscribeToEvents() {
         eventBus.events.collect { event ->
-            if (event !is kz.global.api.events.KzEvent.NewWorldRecord) return@collect
+            if (event !is kz.global.api.events.KzEvent.NewGlobalBestTime) return@collect
             try {
                 broadcastMapInfo(event.mapName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log.warn("Failed to broadcast WR for {}", event.mapName, e)
+                log.warn("Failed to broadcast global best time for {}", event.mapName, e)
             }
         }
     }
@@ -49,7 +49,7 @@ class BroadcastService(
         log.info("Broadcasting map info for '{}' to {} server(s)", mapName, sessions.size)
         sessions.forEach { session ->
             runCatching { session.sendJson(MsgType.MAP_INFO, 0, mapInfo) }
-                .onFailure { log.warn("Failed to broadcast WR to server {}: {}", session.serverId, it.message) }
+                .onFailure { log.warn("Failed to broadcast global best time to server {}: {}", session.serverId, it.message) }
         }
     }
 
@@ -66,27 +66,27 @@ class BroadcastService(
         val mapRow = MapsTable.selectAll().where { MapsTable.name eq mapName }.singleOrNull()
             ?: return@suspendTransaction null
 
-        val nubWr = fetchWr(mapName, "nub")
-        val proWr = fetchWr(mapName, "pro")
+        val nubGlobalBest = fetchGlobalBest(mapName, "nub")
+        val proGlobalBest = fetchGlobalBest(mapName, "pro")
 
         MapInfoPayload(
             mapName = mapName,
-            wrNubSteamid = nubWr?.first,
-            wrNubTimeMs = nubWr?.second,
-            wrProSteamid = proWr?.first,
-            wrProTimeMs = proWr?.second,
+            globalBestNubSteamid = nubGlobalBest?.first,
+            globalBestNubTimeMs = nubGlobalBest?.second,
+            globalBestProSteamid = proGlobalBest?.first,
+            globalBestProTimeMs = proGlobalBest?.second,
             type = MapMetadata.parseMapType(mapRow[MapsTable.type]),
             length = MapMetadata.validateLengthTier(mapRow[MapsTable.lengthTier]),
             difficulty = MapMetadata.validateDifficulty(mapRow[MapsTable.difficulty]),
         )
     }
 
-    private fun fetchWr(mapName: String, category: String): Pair<String, Long>? {
-        return (WorldRecordsTable innerJoin MapRecordsTable)
+    private fun fetchGlobalBest(mapName: String, category: String): Pair<String, Long>? {
+        return (GlobalBestTimesTable innerJoin MapRecordsTable)
             .selectAll()
             .where {
-                (WorldRecordsTable.mapName eq mapName) and
-                (WorldRecordsTable.category eq category) and
+                (GlobalBestTimesTable.mapName eq mapName) and
+                (GlobalBestTimesTable.category eq category) and
                 MapRecordsTable.leaderboardEligible()
             }
             .singleOrNull()

@@ -14,7 +14,7 @@ fun testSecurityConfig(
     requireReplayForLeaderboard: Boolean = false,
     maxReplayBytes: Long = 104_857_600L,
     maxConcurrentReplayUploadsPerServer: Int = 10,
-    maxWrImprovementRatio: Double? = null,
+    maxGlobalBestTimeImprovementRatio: Double? = null,
     addRecordPerServerPerMinute: Int = 1000,
     readQueryPerServerPerSecond: Int = 1000,
     replayBytesPerServerPerSecond: Long = 52_428_800L,
@@ -33,7 +33,7 @@ fun testSecurityConfig(
     wantPlayerRecordsDefaultLimit = 50,
     wantPlayerRecordsMaxLimit = 100,
     eventLogRetentionDays = eventLogRetentionDays,
-    maxWrImprovementRatio = maxWrImprovementRatio,
+    maxGlobalBestTimeImprovementRatio = maxGlobalBestTimeImprovementRatio,
 )
 
 fun testWsRateLimiters() = kz.global.api.security.WsRateLimiters(testSecurityConfig())

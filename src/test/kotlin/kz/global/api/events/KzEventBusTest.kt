@@ -34,19 +34,19 @@ class KzEventBusTest {
     }
 
     @Test
-    fun `emitted NewWorldRecord is received by a subscriber`() = runTest {
+    fun `emitted NewGlobalBestTime is received by a subscriber`() = runTest {
         val bus = KzEventBus()
         val received = mutableListOf<KzEvent>()
         val job = launch { bus.events.collect { received.add(it) } }
         yield()
 
         val id = uuidV7()
-        bus.emit(KzEvent.NewWorldRecord(id, "STEAM_0:0:2", "kz_bhop", 15_000L, "pro"))
+        bus.emit(KzEvent.NewGlobalBestTime(id, "STEAM_0:0:2", "kz_bhop", 15_000L, "pro"))
         advanceUntilIdle()
         job.cancel()
 
         assertEquals(1, received.size)
-        val event = received[0] as KzEvent.NewWorldRecord
+        val event = received[0] as KzEvent.NewGlobalBestTime
         assertEquals("pro", event.category)
         assertEquals("kz_bhop", event.mapName)
     }

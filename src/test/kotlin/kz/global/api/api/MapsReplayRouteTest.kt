@@ -69,10 +69,10 @@ class MapsReplayRouteTest {
     }
 
     @Test
-    fun `GET replay returns bytes with inline disposition for WR replay`() = testApplication {
+    fun `GET replay returns bytes with inline disposition for global best time replay`() = testApplication {
         setupAdminRoutes(r2Client = r2)
         val payload = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte(), 0x01, 0x02)
-        val recordId = insertWrRecord("kz_route", "pro", "replays/kz_route_pro.krpz", payload)
+        val recordId = insertGlobalBestRun("kz_route", "pro", "replays/kz_route_pro.krpz", payload)
 
         val response = client.get("/admin/maps/kz_route/replay?category=pro") {
             header(HttpHeaders.Authorization, adminAuth())
@@ -84,7 +84,7 @@ class MapsReplayRouteTest {
     }
 
     @Test
-    fun `GET replay returns 404 when WR replay missing`() = testApplication {
+    fun `GET replay returns 404 when global best time replay missing`() = testApplication {
         setupAdminRoutes(r2Client = r2)
         transaction { MapsTable.insertIgnore { it[name] = "kz_missing" } }
 
@@ -95,7 +95,7 @@ class MapsReplayRouteTest {
         assertEquals(HttpStatusCode.NotFound, response.status)
     }
 
-    private fun insertWrRecord(map: String, category: String, r2Key: String, payload: ByteArray): kotlin.uuid.Uuid {
+    private fun insertGlobalBestRun(map: String, category: String, r2Key: String, payload: ByteArray): kotlin.uuid.Uuid {
         val id = uuidV7()
         val srvId = serverId
         val pvId = pluginVersionId
@@ -114,10 +114,10 @@ class MapsReplayRouteTest {
                 it[replayR2Key] = r2Key
                 it[pluginVersionId] = pvId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = map
-                it[WorldRecordsTable.category] = category
-                it[WorldRecordsTable.recordId] = id
+                it[GlobalBestTimesTable.category] = category
+                it[GlobalBestTimesTable.recordId] = id
             }
         }
         r2.getResponses[r2Key] = payload

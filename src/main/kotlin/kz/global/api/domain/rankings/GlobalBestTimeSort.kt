@@ -2,13 +2,13 @@ package kz.global.api.domain.rankings
 
 import kz.global.api.db.tables.MapRecordsTable
 import kz.global.api.db.tables.PlayersTable
-import kz.global.api.db.tables.WorldRecordsTable
+import kz.global.api.db.tables.GlobalBestTimesTable
 import kz.global.api.security.WsPayloadValidator
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.andWhere
 
-class WorldRecordSort private constructor(
+class GlobalBestTimeSort private constructor(
     val parameter: String,
     private val keys: List<Key<*>>,
 ) {
@@ -46,10 +46,10 @@ class WorldRecordSort private constructor(
     }
 
     companion object {
-        private val mapKey = Key(WorldRecordsTable.mapName, RankedRun::map) { name ->
+        private val mapKey = Key(GlobalBestTimesTable.mapName, RankedRun::map) { name ->
             name.takeIf { WsPayloadValidator.validateMapName(it) == null }
         }
-        private val categoryKey = Key(WorldRecordsTable.category, RankedRun::category) { category ->
+        private val categoryKey = Key(GlobalBestTimesTable.category, RankedRun::category) { category ->
             category.takeIf { it == "pro" || it == "nub" }
         }
         private val columns = mapOf(
@@ -65,8 +65,8 @@ class WorldRecordSort private constructor(
         private val sorts = buildMap {
             for ((name, column) in columns) {
                 val keys = listOf(column, mapKey, categoryKey).distinct()
-                put(name, WorldRecordSort(name, keys))
-                put("-$name", WorldRecordSort("-$name", keys))
+                put(name, GlobalBestTimeSort(name, keys))
+                put("-$name", GlobalBestTimeSort("-$name", keys))
             }
         }
         val default = sorts.getValue("map")

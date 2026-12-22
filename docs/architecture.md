@@ -2,11 +2,12 @@
 
 ## Overview
 
-`kz-global-api` is the backend for the **KZ Global Record System** for Counter-Strike 1.6.  
+`kz-global-api` tracks global best times across participating Counter-Strike 1.6 KZ servers.
 It provides a centralised, server-authoritative store for runs, leaderboards, and replay files for servers running the `cs16kz` plugin.
 
-The service is written in **Kotlin / Ktor (Netty)** and exposes two distinct surfaces:
+The service is written in **Kotlin / Ktor (Netty)** and exposes three interfaces.
 
+- **Public REST API** (`/v1/*`) — [global best times, player rankings and replays](public-api.md).
 - **WebSocket endpoint** (`/ws/game`) — persistent connections from game servers; all real-time game events flow here.
 - **Admin REST API** (`/admin/*`) — management of servers, plugin versions, map minimum times, records, player bans, and read-only audit log access.
 
@@ -77,7 +78,7 @@ plugin              kz-global-api             PostgreSQL
   |                       |   (game_server.access_key)
   |── HELLO msg ─────────►|                       |
   |                       |── validate semver, checksum, cutoff
-  |◄─ HELLO_ACK ──────────|   (map info if WRs exist)
+  |◄─ HELLO_ACK ──────────|   (map info if global best times exist)
   |                       |                       |
   |── PLAYER_JOIN ────────►|── upsert player ─────►|
   |◄─ (ack with is_banned)|                       |
@@ -88,7 +89,7 @@ plugin              kz-global-api             PostgreSQL
   |                       |── update leaderboards ►|  (or defer if replay-required)
   |◄─ RECORD_ACK ─────────|                       |
   |                       |── emit KzEvent ───────►BroadcastService
-  |                       |                       |── push WR to
+  |                       |                       |── push global best time to
   |                       |                       |   all servers on map
   |── binary replay ──────►|── rate-limit bytes   |
   |                       |── assemble chunks    |
@@ -116,12 +117,12 @@ Admin client          kz-global-api             PostgreSQL
 Admin client          RecordAdminService        PostgreSQL           BroadcastService
   |                       |                       |                       |
   |── DELETE/PATCH ──────►|                       |                       |
-  |   /admin/records/{id} |── snapshot + WR ids   |                       |
+  |   /admin/records/{id} |── snapshot + best IDs►|                       |
   |                       |── mutate map_record ─►|                       |
-  |                       |── LeaderboardRepair ─►|  (best_* + world_record)
+  |                       |── LeaderboardRepair ─►|  (best_* + global_best_time)
   |                       |── audit log ─────────►|                       |
   |◄─ 204 ────────────────|                       |                       |
-  |                       |── emit NewWorldRecord (if WR changed) ──────►|
+  |                       |── emit NewGlobalBestTime on changes ───────────►|
   |                       |                       |── MAP_INFO push       |
   |                       |── DEL_RECORD_NOTIFY (delete/flag) ───────────►|
   |                       |── prune R2 replays (background)               |
@@ -163,7 +164,7 @@ kz/global/api/
 │   ├── records/RecordService.kt    Core run-submission logic
 │   ├── replays/ReplayService.kt    Chunk reassembly, ZSTD validation, R2 upload
 │   ├── players/PlayerBanService.kt Player ban lookups and updates
-│   └── broadcast/BroadcastService.kt  Fan-out WR updates to connected servers
+│   └── broadcast/BroadcastService.kt  Fan-out global best time updates to connected servers
 ├── jobs/
 │   └── EventLogRetentionJob.kt Purges old audit log rows on a schedule
 ├── events/
@@ -217,8 +218,8 @@ Application-layer abuse controls (all tunable under `security.*` in `application
 | **Replay assembly caps** | Max assembled replay bytes (default 100 MiB), max concurrent in-flight uploads per server, TTL eviction of stale partial uploads |
 | **Replay binding** | In-memory upload state and R2 store require matching `server_id` + `local_uid` |
 | **Player bans** | `player.is_banned` enforced on `PLAYER_JOIN` and `ADD_RECORD`; admin `PATCH /admin/players/{steamid}/ban` |
-| **Replay-gated leaderboards** | Every run is inserted with `leaderboard_pending`. PB/WR updates wait until the replay decompresses as KRP v1 or v2 and its header matches the run. A mismatch is flagged and stays off the boards |
-| **WR improvement ratio** | Optional `MAX_WR_IMPROVEMENT_RATIO` rejects runs that beat the WR by more than a configured fraction |
+| **Replay-gated leaderboards** | Every run is inserted with `leaderboard_pending`. Personal bests and global best times wait until the replay decompresses as KRP v1 or v2 and its header matches the run. A mismatch is flagged and stays off the boards |
+| **Global best time improvement ratio** | Optional `MAX_GLOBAL_BEST_TIME_IMPROVEMENT_RATIO` rejects runs that beat the global best time by more than a configured fraction |
 | **Metrics auth** | `GET /metrics` requires `METRICS_BEARER_KEY` when set (Prometheus scrapes with bearer token in production) |
 | **Event log retention** | Background job deletes `event_log` rows older than configured days |
 
@@ -235,7 +236,7 @@ Events emitted today:
 | Event | Emitted by | Consumed by |
 |-------|-----------|-------------|
 | `KzEvent.NewRecord` | `RecordService` after a successful insert | — (available for future subscribers) |
-| `KzEvent.NewWorldRecord` | `RecordService` when WR is beaten | `BroadcastService` → pushes `MAP_INFO` to all connected servers on that map |
+| `KzEvent.NewGlobalBestTime` | `RecordService` when a run sets a global best time | `BroadcastService` → pushes `MAP_INFO` to all connected servers on that map |
 
 Events are emitted **after** the database transaction commits to keep them consistent.
 
@@ -246,13 +247,13 @@ Events are emitted **after** the database transaction commits to keep them consi
 `RecordService.submit` runs inside a single `suspendTransaction`:
 
 1. **Ban check** — reject if `player.is_banned`.
-2. **WR improvement ratio** — if `MAX_WR_IMPROVEMENT_RATIO` is set and a WR exists, reject impossibly large improvements vs the current WR time.
+2. **Improvement limit** — reject a run if its fractional improvement over the global best time exceeds `MAX_GLOBAL_BEST_TIME_IMPROVEMENT_RATIO`. This check applies only when both the limit and a previous time exist.
 3. **Idempotency check** — if `local_uid` already exists, return `RecordResult.Duplicate` with the existing record id.
 4. **Anti-cheat** — if `map_minimum_time` exists for the map and the submitted time is below it, return `RecordResult.Rejected`.
-5. **Insert** — create `map_record` row with a UUIDv7 id and `leaderboard_pending = true`. Personal bests and world records are not updated yet.
+5. **Insert** — create `map_record` row with a UUIDv7 id and `leaderboard_pending = true`. Personal bests and global best times are not updated yet.
 6. **Replay check** — when the replay finishes uploading, decompress it and require KRP v1 or v2 structure plus a header match (SteamID, map, checkpoints, gochecks). Frame contents are not inspected.
-7. **Leaderboard update** — only after that check passes. If **`gochecks == 0`**, upsert `best_pro_record` and possibly `world_record` (`pro`); otherwise upsert `best_nub_record` and possibly `world_record` (`nub`). A run never updates both categories. Then emit `KzEvent.NewRecord` and optionally `KzEvent.NewWorldRecord`, and write the audit log.
-8. **Flag** — if the replay does not decode or the header does not match, set `flagged` and `flag_reason`, clear `leaderboard_pending`, and do not apply PB/WR updates.
+7. **Leaderboard update** — only after that check passes. If **`gochecks == 0`**, upsert `best_pro_record` and possibly `global_best_time` (`pro`); otherwise upsert `best_nub_record` and possibly `global_best_time` (`nub`). A run never updates both categories. Then emit `KzEvent.NewRecord` and optionally `KzEvent.NewGlobalBestTime`, and write the audit log.
+8. **Flag** — if the replay does not decode or the header does not match, set `flagged` and `flag_reason`, clear `leaderboard_pending`, and do not apply leaderboard updates.
 
 `RecordService.finalizePendingLeaderboard(localUid)` runs step 7. It does nothing when the row is flagged.
 
@@ -275,7 +276,7 @@ Replays are uploaded as a sequence of binary WebSocket frames, each containing a
 
 `ReplayService` validates each chunk's CRC32, assembles them in memory (with per-server concurrency, TTL, and max-byte caps), and verifies the ZSTD magic bytes (`0x28 0xB5 0x2F 0xFD`). `KrpReplayValidator` decompresses the body (100 MiB cap), checks the version-specific frame width and section lengths, and compares header identity to the submitted run. Each completed upload stages a unique object under `replays/{record_uuid}/{attempt_uuid}.krpz`. PostgreSQL commits the winning key with the ranking or flag outcome. Flagged evidence is retained outside the top 10. Each in-flight upload is bound to the `server_id` that started it.
 
-**Top-10 retention:** the API retains unflagged replays for the ten fastest player bests in each map and category, ordered by time and then SteamID as in `COURSE_TOP`. The current WR replay is also retained if a tie places its holder outside those ten. Pruning rechecks each candidate under the map's leaderboard lock before deleting its object and clearing the key. Flagged evidence stays available for review until an admin deletes the record. A historical run promoted after its replay was pruned can have an unavailable replay.
+**Top-10 retention:** the API retains unflagged replays for the ten fastest player bests in each map and category, ordered by time and then SteamID as in `COURSE_TOP`. The current global best time replay is also retained if a tie places its holder outside those ten. Pruning rechecks each candidate under the map's leaderboard lock before deleting its object and clearing the key. Flagged evidence stays available for review until an admin deletes the record. A historical run promoted after its replay was pruned can have an unavailable replay.
 
 ---
 
@@ -312,7 +313,7 @@ Key metrics:
 | Metric | Type | Description |
 |--------|------|-------------|
 | `kz_records_submitted_total` | Counter | All accepted run submissions |
-| `kz_world_records_total` | Counter | World record updates (by category) |
+| `kz_global_best_times_total` | Counter | Global best times set since startup |
 | `kz_replay_uploads_total` | Counter | Successful replay uploads |
 | `kz_replay_upload_failures_total` | Counter | Failed replay uploads |
 | `kz_ws_auth_failures_total` | Counter | Rejected WS connection attempts |
@@ -355,8 +356,8 @@ All configuration is injected through environment variables consumed by `applica
 | `R2_BUCKET`            | ✓        | Bucket name for replay storage                   |
 | `ADMIN_BEARER_KEY`     | ✓        | Static bearer token for admin API                |
 | `METRICS_BEARER_KEY`   |          | Bearer token for `GET /metrics` (recommended in prod) |
-| `REQUIRE_REPLAY_FOR_LEADERBOARD` | | Ignored. PB/WR always wait until a matching replay is accepted |
-| `MAX_WR_IMPROVEMENT_RATIO` |      | Optional `0.0`–`1.0`; max fractional WR improvement per run |
+| `REQUIRE_REPLAY_FOR_LEADERBOARD` | | Ignored. Personal bests and global best times require a matching replay |
+| `MAX_GLOBAL_BEST_TIME_IMPROVEMENT_RATIO` |      | Optional `0.0`–`1.0`; max fractional global best time improvement per run |
 | `PORT`                 |          | HTTP port (default 8080)                         |
 | `LOG_FORMAT`           |          | Set to `json` for structured logging             |
 

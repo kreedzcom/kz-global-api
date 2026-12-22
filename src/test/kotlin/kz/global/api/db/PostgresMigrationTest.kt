@@ -1,7 +1,7 @@
 package kz.global.api.db
 
 import kz.global.api.db.tables.MapRecordsTable
-import kz.global.api.db.tables.WorldRecordsTable
+import kz.global.api.db.tables.GlobalBestTimesTable
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -22,7 +22,7 @@ class PostgresMigrationTest {
         val user = checkNotNull(System.getenv("KZ_TEST_POSTGRES_USER"))
         val password = checkNotNull(System.getenv("KZ_TEST_POSTGRES_PASSWORD"))
 
-        for (previous in listOf(null, "10", "11")) {
+        for (previous in listOf(null, "10", "11", "12")) {
             val schema = "replays_${Uuid.random().toHexString()}"
             val schemaUrl = url + (if ('?' in url) "&" else "?") + "currentSchema=$schema"
             val flyway = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
@@ -36,14 +36,16 @@ class PostgresMigrationTest {
                 flyway.migrate()
                 val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
 
-                assertEquals("12", flyway.info().current().version.version)
+                assertEquals("13", flyway.info().current().version.version)
                 transaction(database) {
                     exec("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()") { rows ->
                         val indexes = buildSet { while (rows.next()) add(rows.getString(1)) }
                         assertTrue("idx_map_record_recent_replays" in indexes)
                         assertTrue("idx_map_record_recent_replays_by_map" in indexes)
-                        assertTrue("idx_world_record_category_map" in indexes)
-                        assertTrue("idx_world_record_record_id" in indexes)
+                        assertTrue("idx_global_best_time_category_map" in indexes)
+                        assertTrue("idx_global_best_time_record_id" in indexes)
+                        assertTrue("global_best_time_pkey" in indexes)
+                        assertTrue(indexes.none { "world_record" in it })
                         assertTrue("idx_player_nickname" in indexes)
                         assertTrue("idx_map_record_checkpoints" in indexes)
                         assertTrue("idx_map_record_gochecks" in indexes)
@@ -91,12 +93,12 @@ class PostgresMigrationTest {
                 """.trimIndent(), listOf(MapRecordsTable.id.columnType to recordId, MapRecordsTable.replayR2Key.columnType to replayKey))
                 exec(
                     "INSERT INTO world_record (map_name, category, record_id) VALUES ('kz_upgrade', 'pro', ?)",
-                    listOf(WorldRecordsTable.recordId.columnType to recordId),
+                    listOf(GlobalBestTimesTable.recordId.columnType to recordId),
                 )
             }
 
             Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("9").load().migrate()
-            Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("11").load().migrate()
+            Flyway.configure().dataSource(url, user, password).defaultSchema(schema).target("12").load().migrate()
             flyway.migrate()
             transaction(database) {
                 exec("""
@@ -111,7 +113,7 @@ class PostgresMigrationTest {
                 assertEquals(setOf(1, 2), records.map { it[MapRecordsTable.serverId] }.toSet())
                 assertEquals(null, records.single { it[MapRecordsTable.id] == recordId }[MapRecordsTable.communityName])
                 assertEquals(replayKey, records.single { it[MapRecordsTable.id] == recordId }[MapRecordsTable.replayR2Key])
-                assertEquals(recordId, WorldRecordsTable.selectAll().single()[WorldRecordsTable.recordId])
+                assertEquals(recordId, GlobalBestTimesTable.selectAll().single()[GlobalBestTimesTable.recordId])
             }
         } finally {
             flyway.clean()

@@ -32,13 +32,13 @@ class GetReplayHandler(
             return
         }
 
-        val wrReplay = replayService.getWrReplayPresignedUrl(payload.mapName)
-        if (wrReplay == null) {
+        val globalBestReplay = replayService.getGlobalBestReplayPresignedUrl(payload.mapName)
+        if (globalBestReplay == null) {
             session.sendError(envelope.msgId, "Replay not available")
             return
         }
 
-        WsPayloadValidator.validateLocalUid(wrReplay.localUid)?.let {
+        WsPayloadValidator.validateLocalUid(globalBestReplay.localUid)?.let {
             session.sendError(envelope.msgId, "Replay not available")
             return
         }
@@ -47,10 +47,10 @@ class GetReplayHandler(
             MsgType.GET_REPLAY_ACK,
             envelope.msgId,
             GetReplayAckPayload(
-                recordId = wrReplay.recordId.toString(),
-                url = wrReplay.url,
-                localUid = wrReplay.localUid,
-                mapName = wrReplay.mapName,
+                recordId = globalBestReplay.recordId.toString(),
+                url = globalBestReplay.url,
+                localUid = globalBestReplay.localUid,
+                mapName = globalBestReplay.mapName,
             ),
         )
     }

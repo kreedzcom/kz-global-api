@@ -1,10 +1,16 @@
 # Database Schema
 
-Public pages use the world record primary key for map/category order. Migration V8 indexes each personal-best table by map and record ID and indexes runs by map, time and SteamID for per-map ordering.
+Public pages use the global best time primary key for map/category order. Migration V8 indexes each personal-best table by map and record ID and indexes runs by map, time and SteamID for per-map ordering.
 
 Migration V11 adds indexes for recent replays by eligibility flags, submission time, and run ID. The second index starts with the map name for exact-map filtering.
 
-Migration V12 adds indexes for Best Times sorting by category and map, player nickname, checkpoints, and gochecks. An index on `world_record.record_id` supports looking up the current record from a run. Map and time sorts use existing indexes.
+Migration V12 adds indexes for sorting global best times by category and map, player nickname, checkpoints, and gochecks. An index on `global_best_time.record_id` supports looking up the current leader from a run. Map and time sorts use existing indexes.
+
+### Upgrading to V13
+
+V13 renames the leaderboard table to `global_best_time` and renames its constraints and indexes in place. Each map and category keeps the same run ID and replay reference.
+
+Use a maintenance window. Stop the old API instances and take a verified PostgreSQL backup before starting the new API. The old application cannot access the renamed table. Deploy the website and game modules with the new REST and WebSocket contracts before reopening traffic. Verify the leaderboard count and sample run IDs against the backup.
 
 PostgreSQL in production. Flyway manages all migrations from `src/main/resources/db/migration/`.  
 H2 (PostgreSQL compatibility mode) is used in tests — see `TestDatabase` in `src/test`.
@@ -26,11 +32,11 @@ game_server ──┬──< map_record >── player
               │         │
 plugin_version┘         ├── best_nub_record  (player × map)
                         ├── best_pro_record  (player × map)
-                        └── world_record     (map × category)
+                        └── global_best_time     (map × category)
 
 map ──< map_minimum_time
 map ──< map_record (map_name FK)
-map ──< world_record (map_name FK)
+map ──< global_best_time (map_name FK)
 
 game_server ──< event_log
 game_server ──< replay_upload_session
@@ -184,7 +190,7 @@ Same structure as `best_nub_record` but for the **pro** category (**`gochecks ==
 
 ---
 
-### `world_record` (V2)
+### `global_best_time` (created in V2, renamed in V13)
 
 The single fastest run globally per map + category.
 
@@ -194,8 +200,8 @@ The single fastest run globally per map + category.
 | `category` | `VARCHAR(3)` CHECK `IN ('nub','pro')` | Composite PK |
 | `record_id` | `UUID` → `map_record(id)` ON DELETE CASCADE | |
 
-Updated by `RecordService` when `best_pro_record` / `best_nub_record` is lower than the current WR.  
-A `KzEvent.NewWorldRecord` is emitted after the transaction, which `BroadcastService` uses to push updated `MAP_INFO` to all live servers on that map.
+Updated by `RecordService` when a Pro or Nub personal best beats the global best time for its category.
+A `KzEvent.NewGlobalBestTime` is emitted after the transaction, which `BroadcastService` uses to push updated `MAP_INFO` to all live servers on that map.
 
 ---
 
@@ -223,7 +229,7 @@ Tracks in-flight multi-chunk replay uploads (schema only — current state is he
 
 **UUIDv7 primary keys** — `map_record.id` uses time-ordered UUIDs (v7). This keeps B-tree inserts sequential (no random page splits), embeds creation time, and avoids auto-increment integer overflow at scale.
 
-**Denormalised leaderboard tables** — `best_nub_record`, `best_pro_record`, and `world_record` are write-through caches updated when a replay passes validation (`RecordService.finalizePendingLeaderboard`) or on admin mutations (`LeaderboardRepairService` in `RecordAdminService`). Flagged records (`map_record.flagged = true`) are excluded from recompute. This makes leaderboard queries O(1) lookups instead of full aggregations.
+**Denormalised leaderboard tables** — `best_nub_record`, `best_pro_record`, and `global_best_time` are write-through caches updated when a replay passes validation (`RecordService.finalizePendingLeaderboard`) or on admin mutations (`LeaderboardRepairService` in `RecordAdminService`). Flagged records (`map_record.flagged = true`) are excluded from recompute. This makes leaderboard queries O(1) lookups instead of full aggregations.
 
 **Soft deletes for servers** — `game_server.active = false` instead of `DELETE`. This preserves `map_record` foreign-key integrity and the audit trail.
 

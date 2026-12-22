@@ -13,6 +13,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.upsert
@@ -69,7 +71,7 @@ class MapChangeHandlerTest {
     }
 
     @Test
-    fun `handle sends MAP_INFO when map has a world record`() = runTest {
+    fun `handle sends MAP_INFO when map has a global best time`() = runTest {
         val recordId = uuidV7()
         val srvId = serverId
         val pvId = pluginVersionId
@@ -77,7 +79,7 @@ class MapChangeHandlerTest {
             MapsTable.insertIgnore { it[name] = "kz_canyon" }
             PlayersTable.upsert(PlayersTable.steamid) {
                 it[steamid] = "STEAM_0:0:1"
-                it[lastNickname] = "WrHolder"
+                it[lastNickname] = "GlobalBestHolder"
             }
             MapRecordsTable.insert {
                 it[MapRecordsTable.id] = recordId
@@ -90,10 +92,10 @@ class MapChangeHandlerTest {
                 it[localUid] = "uid-mc"
                 it[MapRecordsTable.pluginVersionId] = pvId
             }
-            WorldRecordsTable.insert {
+            GlobalBestTimesTable.insert {
                 it[mapName] = "kz_canyon"
                 it[category] = "pro"
-                it[WorldRecordsTable.recordId] = recordId
+                it[GlobalBestTimesTable.recordId] = recordId
             }
         }
         val handler = MapChangeHandler(broadcastService())
@@ -101,7 +103,9 @@ class MapChangeHandlerTest {
 
         handler.handle(session, envelope("kz_canyon"))
 
-        assertEquals(1, sent().count { it.msgType == MsgType.MAP_INFO })
+        val data = sent().single { it.msgType == MsgType.MAP_INFO }.data.jsonObject
+        assertEquals("STEAM_0:0:1", data.getValue("global_best_pro_steamid").jsonPrimitive.content)
+        assertEquals("28000", data.getValue("global_best_pro_time_ms").jsonPrimitive.content)
     }
 
     @Test

@@ -15,7 +15,7 @@ internal data class PlayerStats(
     @SerialName("last_run_at") val lastRunAt: String,
     val maps: Long,
     @SerialName("personal_bests") val personalBests: CategoryCounts,
-    @SerialName("world_records") val worldRecords: CategoryCounts,
+    @SerialName("global_best_times") val globalBestTimes: CategoryCounts,
     val runs: CategoryCounts,
 )
 
@@ -45,22 +45,22 @@ internal data class PlayerPageRequest(val page: Int, val limit: Int, val search:
         PlayerPage(items, page, total, (total + limit - 1) / limit, player)
 }
 
-// Each eligible run can hold at most one PB and one WR. Join by record ID,
+// Each eligible run can hold at most one PB and one global best time. Join by record ID,
 // so superseded runs still contribute to activity but never inflate the best counts.
 internal object PlayerPages {
     private val players = PlayersTable
     private val runs = MapRecordsTable
     private val pro = BestProRecordsTable
     private val nub = BestNubRecordsTable
-    private val wr = WorldRecordsTable
+    private val globalBests = GlobalBestTimesTable
     private val proCount = pro.recordId.count()
     private val nubCount = nub.recordId.count()
     private val bestCount = proCount + nubCount
     private val mapCount = Count(Coalesce(pro.mapName, nub.mapName), distinct = true)
-    private val wrCount = wr.recordId.count()
+    private val globalBestCount = globalBests.recordId.count()
     private val runCount = runs.id.count()
     private val proRuns = case().When(runs.gochecks eq 0, longLiteral(1)).Else(longLiteral(0)).sum()
-    private val proWorlds = case().When(wr.category eq "pro", longLiteral(1)).Else(longLiteral(0)).sum()
+    private val proGlobalBests = case().When(globalBests.category eq "pro", longLiteral(1)).Else(longLiteral(0)).sum()
     private val latest = runs.createdAt.max()
     private val seen = CustomFunction("GREATEST", players.lastSeenAt.columnType, players.lastSeenAt, latest)
     private val identity = listOf(players.steamid, players.lastNickname, players.firstSeenAt, players.lastSeenAt)
@@ -68,20 +68,20 @@ internal object PlayerPages {
     private fun summaries() = (players innerJoin runs)
         .join(pro, JoinType.LEFT, runs.id, pro.recordId)
         .join(nub, JoinType.LEFT, runs.id, nub.recordId)
-        .join(wr, JoinType.LEFT, runs.id, wr.recordId)
-        .select(identity + listOf(proCount, nubCount, mapCount, wrCount, runCount, proRuns, proWorlds, latest, seen))
+        .join(globalBests, JoinType.LEFT, runs.id, globalBests.recordId)
+        .select(identity + listOf(proCount, nubCount, mapCount, globalBestCount, runCount, proRuns, proGlobalBests, latest, seen))
         .where { runs.leaderboardEligible() }
         .groupBy(*identity.toTypedArray())
         .having { bestCount greater 0L }
 
     private fun stats(row: ResultRow): PlayerStats {
-        val proWr = requireNotNull(row[proWorlds])
+        val proGlobalBest = requireNotNull(row[proGlobalBests])
         val proTotal = requireNotNull(row[proRuns])
         return PlayerStats(
             row[players.steamid], row[players.lastNickname], row[seen].toString(),
             row[players.firstSeenAt].toString(), requireNotNull(row[latest]).toString(), row[mapCount],
             CategoryCounts(row[proCount], row[nubCount]),
-            CategoryCounts(proWr, row[wrCount] - proWr),
+            CategoryCounts(proGlobalBest, row[globalBestCount] - proGlobalBest),
             CategoryCounts(proTotal, row[runCount] - proTotal),
         )
     }
@@ -113,11 +113,11 @@ internal object PlayerPages {
             return CustomFunction("GREATEST", players.lastSeenAt.columnType, players.lastSeenAt, activity[lastRun])
         }
         val measure = when (column) {
-            "world_records" -> wrCount
+            "global_best_times" -> globalBestCount
             "maps" -> mapCount
             else -> bestCount
         }.alias("total")
-        val source = if (column == "world_records") wr innerJoin runs else
+        val source = if (column == "global_best_times") globalBests innerJoin runs else
             runs.join(pro, JoinType.LEFT, runs.id, pro.recordId).join(nub, JoinType.LEFT, runs.id, nub.recordId)
         val totals = source.select(runs.playerSteamid, measure).where { runs.leaderboardEligible() }
             .groupBy(runs.playerSteamid).alias("totals")
