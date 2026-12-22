@@ -12,6 +12,7 @@ import kz.global.api.domain.records.LeaderboardRepairService
 import kz.global.api.domain.records.RecordAdminService
 import kz.global.api.domain.records.RecordService
 import kz.global.api.domain.replays.ReplayService
+import kz.global.api.domain.servers.ServerBrowserService
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEventBus
 import kz.global.api.jobs.EventLogRetentionJob
@@ -35,6 +36,7 @@ fun appModule(config: AppConfig, prometheusRegistry: PrometheusMeterRegistry) = 
     single { KzEventBus() }
     single { AuditLogger() }
     single { ConnectedServersRegistry() }
+    single { ServerBrowserService(get()) }
     single { WsRateLimiters(config.security) }
     single { PlayerBanService(get()) }
     single { PlayerAdminService() }

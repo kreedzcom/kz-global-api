@@ -10,6 +10,7 @@ import kz.global.api.db.tables.GameServersTable
 import kz.global.api.support.TestDatabase
 import kz.global.api.support.adminAuth
 import kz.global.api.support.setupAdminRoutes
+import kz.global.api.ws.ConnectedPlayer
 import kz.global.api.ws.GameServerSession
 import kotlinx.serialization.json.*
 import org.jetbrains.exposed.v1.core.eq
@@ -32,6 +33,117 @@ class ServersRouteTest {
     @BeforeEach
     fun clean() {
         TestDatabase.truncateAll()
+    }
+
+    @Test
+    fun `online browser requires admin auth`() = testApplication {
+        setupAdminRoutes()
+
+        val response = client.get("/admin/servers/online")
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `online browser exposes only the game endpoint and live details of eligible servers`() = testApplication {
+        val ids = transaction {
+            (0..5).map { index ->
+                GameServersTable.insert {
+                    it[name] = "Server $index"
+                    it[accessKey] = ByteArray(16) { index.toByte() }
+                    it[gameAddress] = if (index == 2) null else "kz.example.org:${27015 + index}"
+                    it[allowedIps] = "192.0.2.77"
+                    it[active] = index != 3
+                }[GameServersTable.id]
+            }
+        }
+        setupAdminRoutes(configureRegistry = {
+            kotlinx.coroutines.runBlocking {
+                ids.dropLast(1).forEachIndexed { index, id ->
+                    val session = GameServerSession(id, mockk(relaxed = true))
+                    session.currentMap = "kz_canyon"
+                    if (index != 4) session.pluginVersionId = 1
+                    if (index == 0) session.addPlayer(ConnectedPlayer("STEAM_0:1:42", "Player"))
+                    register(session)
+                }
+            }
+        })
+
+        val response = client.get("/admin/servers/online") { header(HttpHeaders.Authorization, adminAuth()) }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
+        val servers = Json.parseToJsonElement(response.bodyAsText()).jsonArray.map { it.jsonObject }
+        assertEquals(setOf(ids[0], ids[1]), servers.map { it.getValue("id").jsonPrimitive.int }.toSet())
+        val first = servers.single { it.getValue("id").jsonPrimitive.int == ids[0] }
+        assertEquals(setOf("id", "name", "gameAddress", "currentMap", "playerCount"), first.keys)
+        assertEquals("kz.example.org:27015", first.getValue("gameAddress").jsonPrimitive.content)
+        assertEquals("kz_canyon", first.getValue("currentMap").jsonPrimitive.content)
+        assertEquals(listOf(0, 1), servers.map { it.getValue("playerCount").jsonPrimitive.int }.sorted())
+    }
+
+    @Test
+    fun `managers can set change and remove the join address independently of allowed IPs`() = testApplication {
+        setupAdminRoutes()
+        val created = client.post("/admin/servers") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"EU","allowed_ips":"192.0.2.7","game_address":"192.0.2.8:27015"}""")
+        }
+        val id = Json.parseToJsonElement(created.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.int
+        suspend fun patch(body: String) = client.patch("/admin/servers/$id") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.status
+        suspend fun address(): String? {
+            val list = client.get("/admin/servers") { header(HttpHeaders.Authorization, adminAuth()) }
+            return Json.parseToJsonElement(list.bodyAsText()).jsonArray.single().jsonObject["gameAddress"]
+                ?.jsonPrimitive?.contentOrNull
+        }
+
+        val ipUpdate = patch("""{"allowed_ips":"192.0.2.9"}""")
+        val original = address()
+        val update = patch("""{"game_address":"kz.example.org:27016"}""")
+        val changed = address()
+        val clear = patch("""{"game_address":""}""")
+
+        assertEquals(HttpStatusCode.NoContent, ipUpdate)
+        assertEquals("192.0.2.8:27015", original)
+        assertEquals(HttpStatusCode.NoContent, update)
+        assertEquals("kz.example.org:27016", changed)
+        assertEquals(HttpStatusCode.NoContent, clear)
+        assertNull(address())
+        assertEquals("192.0.2.9", transaction { GameServersTable.selectAll().single()[GameServersTable.allowedIps] })
+    }
+
+    @Test
+    fun `invalid game addresses cannot create registrations or replace a stored address`() = testApplication {
+        setupAdminRoutes()
+        val id = transaction {
+            GameServersTable.insert {
+                it[name] = "EU"
+                it[accessKey] = ByteArray(16)
+                it[gameAddress] = "192.0.2.1:27015"
+            }[GameServersTable.id]
+        }
+
+        val create = client.post("/admin/servers") {
+            header(HttpHeaders.Authorization, adminAuth())
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"other","game_address":"host:0"}""")
+        }
+        val patches = listOf("host", "a:65536", "user@host:27015", "host:80/path", "host:80?x", "steam://x:1").map {
+            client.patch("/admin/servers/$id") {
+                header(HttpHeaders.Authorization, adminAuth())
+                contentType(ContentType.Application.Json)
+                setBody("""{"game_address":"$it"}""")
+            }.status
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, create.status)
+        assertTrue(patches.all { it == HttpStatusCode.BadRequest })
+        assertEquals("192.0.2.1:27015", transaction { GameServersTable.selectAll().single()[GameServersTable.gameAddress] })
     }
 
     // ─── Authentication ───────────────────────────────────────────────────────

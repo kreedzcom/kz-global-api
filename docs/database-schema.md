@@ -58,9 +58,12 @@ Represents a registered CS 1.6 server.
 | `active` | `BOOLEAN` NOT NULL | `false` = deactivated (soft-delete); open WS sessions are also disconnected |
 | `last_connected_at` | `TIMESTAMPTZ` | Updated on each successful WS auth |
 | `allowed_ips` | `VARCHAR(1024)` | Optional comma-separated client IPs; empty = no restriction (V5) |
+| `game_address` | `VARCHAR(259)` | Optional game host and port for joining through Steam (V14). NULL hides the server from the browser. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL | Set by DB default |
 
 Admin can set `allowed_ips` on create (`POST /admin/servers`) or `PATCH /admin/servers/{id}`.
+
+The same requests accept `game_address`, for example `kz.example.org:27015`. On PATCH, omit a field to preserve it or send an empty string to clear it. Changing the game address leaves the plugin IP allowlist and access key intact. V14 leaves existing addresses unset and is compatible with older instances.
 
 ---
 

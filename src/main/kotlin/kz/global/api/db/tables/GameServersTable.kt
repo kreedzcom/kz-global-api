@@ -11,6 +11,7 @@ object GameServersTable : Table("game_server") {
     val active = bool("active").default(true)
     val lastConnectedAt = timestamp("last_connected_at").nullable()
     val allowedIps = varchar("allowed_ips", 1024).nullable()
+    val gameAddress = varchar("game_address", 259).nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 
     override val primaryKey = PrimaryKey(id)

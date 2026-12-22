@@ -188,6 +188,12 @@ kz/global/api/
 
 ---
 
+## Server browser
+
+The website backend requests `GET /admin/servers/online` with its admin credential. The browser service matches sessions that passed HELLO validation to active registrations by ID in a single query. It skips registrations without a valid game address and returns only `id`, `name`, `gameAddress`, `currentMap` and `playerCount`. The address is set explicitly in server administration and is independent of the plugin's source IP.
+
+The website restricts the list to Global API managers during the beta. The visible Servers tab refreshes every 30 seconds. Counts reflect players tracked by the plugin. The API does not query game servers for free slots or password status.
+
 ## Authentication
 
 Two independent schemes coexist.

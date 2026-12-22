@@ -21,6 +21,7 @@ import kz.global.api.domain.records.LeaderboardRepairService
 import kz.global.api.domain.records.RecordAdminService
 import kz.global.api.domain.records.RecordService
 import kz.global.api.domain.replays.ReplayService
+import kz.global.api.domain.servers.ServerBrowserService
 import kz.global.api.support.testSecurityConfig
 import kz.global.api.events.AuditLogger
 import kz.global.api.events.KzEventBus
@@ -72,6 +73,7 @@ fun ApplicationTestBuilder.setupAdminRoutes(
         install(Koin) {
             modules(module {
                 single { registry.also(configureRegistry) }
+                single { ServerBrowserService(get()) }
                 single { meterRegistry as io.micrometer.core.instrument.MeterRegistry }
                 single { KzMetrics(get(), get()) }
                 single { KzEventBus() }

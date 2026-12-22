@@ -1,11 +1,14 @@
 package kz.global.api.db
 
 import kz.global.api.db.tables.MapRecordsTable
+import kz.global.api.db.tables.GameServersTable
 import kz.global.api.db.tables.GlobalBestTimesTable
 import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.MigrationVersion
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Tag
 import kotlin.test.Test
@@ -15,6 +18,44 @@ import kotlin.uuid.Uuid
 
 @Tag("postgres")
 class PostgresMigrationTest {
+
+    @Test
+    fun `adding game addresses preserves existing registrations and access restrictions`() {
+        val url = checkNotNull(System.getenv("KZ_TEST_POSTGRES_URL"))
+        val user = checkNotNull(System.getenv("KZ_TEST_POSTGRES_USER"))
+        val password = checkNotNull(System.getenv("KZ_TEST_POSTGRES_PASSWORD"))
+        val schema = "server_browser_${Uuid.random().toHexString()}"
+        val schemaUrl = url + (if ('?' in url) "&" else "?") + "currentSchema=$schema"
+        val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
+        val flyway = Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+            .cleanDisabled(false).load()
+        try {
+            val previous = flyway.info().pending().mapNotNull { it.version }
+                .last { it < MigrationVersion.fromVersion("14") }
+            Flyway.configure().dataSource(url, user, password).defaultSchema(schema)
+                .target(previous).load().migrate()
+            transaction(database) {
+                exec("""
+                    INSERT INTO game_server (name, access_key, allowed_ips)
+                    VALUES ('EU', decode('00112233445566778899aabbccddeeff', 'hex'), '192.0.2.1')
+                """.trimIndent())
+            }
+
+            flyway.migrate()
+
+            transaction(database) {
+                val old = GameServersTable.selectAll().single()
+                assertEquals(null, old[GameServersTable.gameAddress])
+                GameServersTable.update { it[gameAddress] = "kz.example.org:27015" }
+                val updated = GameServersTable.selectAll().single()
+                assertEquals("kz.example.org:27015", updated[GameServersTable.gameAddress])
+                assertEquals("192.0.2.1", updated[GameServersTable.allowedIps])
+                assertTrue(updated[GameServersTable.accessKey].contentEquals(old[GameServersTable.accessKey]))
+            }
+        } finally {
+            flyway.clean()
+        }
+    }
 
     @Test
     fun `public ranking indexes exist on fresh and upgraded schemas`() {
@@ -36,7 +77,7 @@ class PostgresMigrationTest {
                 flyway.migrate()
                 val database = Database.connect(schemaUrl, "org.postgresql.Driver", user, password)
 
-                assertEquals("13", flyway.info().current().version.version)
+                assertEquals("14", flyway.info().current().version.version)
                 transaction(database) {
                     exec("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()") { rows ->
                         val indexes = buildSet { while (rows.next()) add(rows.getString(1)) }
